@@ -1,17 +1,33 @@
-// Ascending intervals, spelled correctly from the supplied starting notes.
-// `semitones` supports answer checking; `note` preserves the musically correct spelling.
+// Ascending interval qualities. `steps` preserves diatonic spelling while
+// `semitones` gives the chromatic distance used to derive the upper note.
 const INTERVALS = Object.freeze([
-  Object.freeze({ id: 'm2', name: 'Minor 2nd', semitones: 1 }),
-  Object.freeze({ id: 'M2', name: 'Major 2nd', semitones: 2 }),
-  Object.freeze({ id: 'm3', name: 'Minor 3rd', semitones: 3 }),
-  Object.freeze({ id: 'M3', name: 'Major 3rd', semitones: 4 }),
-  Object.freeze({ id: 'P4', name: 'Perfect 4th', semitones: 5 }),
-  Object.freeze({ id: 'P5', name: 'Perfect 5th', semitones: 7 }),
-  Object.freeze({ id: 'm6', name: 'Minor 6th', semitones: 8 }),
-  Object.freeze({ id: 'M6', name: 'Major 6th', semitones: 9 }),
-  Object.freeze({ id: 'm7', name: 'Minor 7th', semitones: 10 }),
-  Object.freeze({ id: 'M7', name: 'Major 7th', semitones: 11 }),
-  Object.freeze({ id: 'P8', name: 'Perfect 8th', semitones: 12 }),
+  Object.freeze({ id: 'P1', name: 'Perfect Unison', number: 1, steps: 0, semitones: 0, grade: 3 }),
+  Object.freeze({ id: 'aug1', name: 'Augmented Unison', number: 1, steps: 0, semitones: 1, grade: 4 }),
+  Object.freeze({ id: 'dim2', name: 'Diminished 2nd', number: 2, steps: 1, semitones: 0, grade: 4 }),
+  Object.freeze({ id: 'm2', name: 'Minor 2nd', number: 2, steps: 1, semitones: 1, grade: 3 }),
+  Object.freeze({ id: 'M2', name: 'Major 2nd', number: 2, steps: 1, semitones: 2, grade: 3 }),
+  Object.freeze({ id: 'aug2', name: 'Augmented 2nd', number: 2, steps: 1, semitones: 3, grade: 4 }),
+  Object.freeze({ id: 'dim3', name: 'Diminished 3rd', number: 3, steps: 2, semitones: 2, grade: 4 }),
+  Object.freeze({ id: 'm3', name: 'Minor 3rd', number: 3, steps: 2, semitones: 3, grade: 3 }),
+  Object.freeze({ id: 'M3', name: 'Major 3rd', number: 3, steps: 2, semitones: 4, grade: 3 }),
+  Object.freeze({ id: 'aug3', name: 'Augmented 3rd', number: 3, steps: 2, semitones: 5, grade: 4 }),
+  Object.freeze({ id: 'dim4', name: 'Diminished 4th', number: 4, steps: 3, semitones: 4, grade: 4 }),
+  Object.freeze({ id: 'P4', name: 'Perfect 4th', number: 4, steps: 3, semitones: 5, grade: 3 }),
+  Object.freeze({ id: 'aug4', name: 'Augmented 4th', number: 4, steps: 3, semitones: 6, grade: 4 }),
+  Object.freeze({ id: 'dim5', name: 'Diminished 5th', number: 5, steps: 4, semitones: 6, grade: 4 }),
+  Object.freeze({ id: 'P5', name: 'Perfect 5th', number: 5, steps: 4, semitones: 7, grade: 3 }),
+  Object.freeze({ id: 'aug5', name: 'Augmented 5th', number: 5, steps: 4, semitones: 8, grade: 4 }),
+  Object.freeze({ id: 'dim6', name: 'Diminished 6th', number: 6, steps: 5, semitones: 7, grade: 4 }),
+  Object.freeze({ id: 'm6', name: 'Minor 6th', number: 6, steps: 5, semitones: 8, grade: 3 }),
+  Object.freeze({ id: 'M6', name: 'Major 6th', number: 6, steps: 5, semitones: 9, grade: 3 }),
+  Object.freeze({ id: 'aug6', name: 'Augmented 6th', number: 6, steps: 5, semitones: 10, grade: 4 }),
+  Object.freeze({ id: 'dim7', name: 'Diminished 7th', number: 7, steps: 6, semitones: 9, grade: 4 }),
+  Object.freeze({ id: 'm7', name: 'Minor 7th', number: 7, steps: 6, semitones: 10, grade: 3 }),
+  Object.freeze({ id: 'M7', name: 'Major 7th', number: 7, steps: 6, semitones: 11, grade: 3 }),
+  Object.freeze({ id: 'aug7', name: 'Augmented 7th', number: 7, steps: 6, semitones: 12, grade: 4 }),
+  Object.freeze({ id: 'dim8', name: 'Diminished Octave', number: 8, steps: 7, semitones: 11, grade: 4 }),
+  Object.freeze({ id: 'P8', name: 'Perfect 8th', number: 8, steps: 7, semitones: 12, grade: 3 }),
+  Object.freeze({ id: 'aug8', name: 'Augmented Octave', number: 8, steps: 7, semitones: 13, grade: 4 }),
 ]);
 
 const INTERVAL_MATRIX = Object.freeze({

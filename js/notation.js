@@ -3,7 +3,12 @@ function randomFrom(list) {
 }
 
 const NOTE_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
-const INTERVAL_DIATONIC_STEPS = { m2: 1, M2: 1, m3: 2, M3: 2, P4: 3, P5: 4, m6: 5, M6: 5, m7: 6, M7: 6, P8: 7 };
+const INTERVAL_DIATONIC_STEPS = {
+  P1: 0, aug1: 0, dim2: 1, m2: 1, M2: 1, aug2: 1,
+  dim3: 2, m3: 2, M3: 2, aug3: 2, dim4: 3, P4: 3, aug4: 3,
+  dim5: 4, P5: 4, aug5: 4, dim6: 5, m6: 5, M6: 5, aug6: 5,
+  dim7: 6, m7: 6, M7: 6, aug7: 6, dim8: 7, P8: 7, aug8: 7,
+};
 const SAFE_ROOT_OCTAVES = {
   treble: { C: [4, 5], D: [4, 5], E: [4, 5], F: [4, 5], G: [4, 5], A: [4, 5], B: [4, 5] },
   bass: { C: [3, 4], D: [3, 4], E: [2, 3], F: [2, 3], G: [2, 3], A: [2, 3], B: [2, 3] },
@@ -12,7 +17,12 @@ const SAFE_ROOT_OCTAVES = {
 };
 
 function noteToAbc(note, octave) {
-  const accidental = [...note.slice(1)].map((character) => (character === '#' ? '^' : '_')).join('');
+  const accidental = [...note.slice(1)].map((character) => {
+    if (character === '#' || character === '♯') return '^';
+    if (character === 'x' || character === '𝄪') return '^^';
+    if (character === '𝄫') return '__';
+    return '_';
+  }).join('');
   const letter = note[0];
   const pitch = octave === 4
     ? letter
@@ -102,6 +112,7 @@ function renderNotation(element, notation, width) {
     if (notation.hideTimeSignature) {
       element.querySelectorAll('.abcjs-time-signature, .time-signature').forEach((timeSignature) => timeSignature.remove());
     }
+    if (typeof notation.onRendered === 'function') notation.onRendered(element);
   };
   draw(initialWidth);
   if (window.ResizeObserver) {

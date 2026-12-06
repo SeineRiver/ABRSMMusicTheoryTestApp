@@ -173,13 +173,39 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 .tonic-triad-builder.correct { border-color: var(--green); background: var(--green-pale); }
 .tonic-triad-builder.incorrect { border-color: var(--red); background: var(--red-pale); }
 .triad-signature-controls { display: grid; gap: 10px; }
-.triad-chord-controls { display: grid; gap: 10px; margin: 0; padding-top: 16px; border-top: 1px solid var(--line); }
-.triad-chord-controls h3 { margin: 0; font-size: 1rem; }
-.triad-note-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.triad-slot-button { min-height: 48px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); padding: 8px; font: inherit; font-size: 0.82rem; font-weight: 800; cursor: pointer; }
-.triad-slot-button.selected { border-color: var(--blue); background: var(--blue-pale); color: var(--blue-dark); }
-.triad-note-letters, .triad-accidental-controls { display: flex; flex-wrap: wrap; gap: 8px; }
-.triad-slot-button:hover:not(:disabled), .triad-slot-button:focus-visible { border-color: var(--blue); background: #f7fbff; outline: none; }
+.triad-signature-controls[hidden], .triad-note-tools[hidden] { display: none !important; }
+.triad-zone-labels { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 2fr); gap: 8px; }
+.triad-zone-labels[hidden] { display: none !important; }
+.triad-zone-label { min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.triad-zone-label-signature { border-color: #8ab5dc; background: #f1f8ff; }
+.triad-zone-label-notes { border-color: #9bcab8; background: #f1faf6; }
+.triad-zone-label strong, .triad-zone-help { display: block; }
+.triad-zone-label strong { color: var(--ink); font-size: 0.82rem; }
+.triad-zone-help { margin-top: 3px; color: var(--muted); font-size: 0.72rem; line-height: 1.35; }
+.triad-accidental-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.triad-staff-preview { overflow: visible; touch-action: manipulation; }
+.triad-staff-preview svg { overflow: visible; }
+.triad-staff-zone-signature { fill: #2367a80a; }
+.triad-staff-zone-notes { fill: #147d6408; }
+.triad-staff-zone-boundary { stroke: #8095a9; stroke-width: 1.2px; stroke-dasharray: 3 3; }
+.triad-staff-hit, .triad-staff-hit:hover, .triad-staff-hit:focus-visible { cursor: none !important; fill: transparent; stroke: none; outline: none; }
+.triad-cursor-preview { opacity: 0.46; }
+.triad-cursor-note ellipse { fill: var(--blue-dark); stroke: none; }
+.triad-cursor-note line { stroke: var(--blue-dark); stroke-width: 1.35px; }
+.triad-cursor-accidental { fill: var(--blue-dark); font-family: "Bravura", "Noto Music", "Segoe UI Symbol", serif; font-weight: 600; }
+.triad-staff-preview .abcjs-notehead.triad-note-selected { fill: var(--blue); }
+.triad-builder-instructions { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; }
+.triad-signature-modes-label { color: var(--ink); }
+.triad-signature-modes { display: flex; flex-wrap: wrap; gap: 8px; }
+.triad-note-status { margin: 0; color: var(--blue-dark); font-size: 0.84rem; font-weight: 700; }
+.triad-note-tools { display: grid; gap: 10px; }
+.triad-note-chips-label, .triad-accidental-label { color: var(--ink); font-size: 0.85rem; }
+.triad-note-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.triad-note-chip, .triad-remove-note { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); padding: 8px 11px; font: inherit; font-size: 0.84rem; font-weight: 800; cursor: pointer; }
+.triad-note-chip.selected { border-color: var(--blue); background: var(--blue-pale); color: var(--blue-dark); }
+.triad-remove-note { justify-self: start; color: var(--red); }
+.triad-remove-note:disabled { color: var(--muted); cursor: default; opacity: 0.6; }
+.triad-accidental-button { font-size: 0.82rem; }
 .tonic-triad-builder button:disabled { cursor: default; }
 .rest-value-builder { display: grid; gap: 16px; }
 .rest-value-builder.correct, .rest-value-builder.incorrect { padding: 12px; border-radius: 12px; }

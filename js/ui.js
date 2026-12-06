@@ -16,7 +16,7 @@ import {
   formatRestAnswers,
   formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js';
+} from './quiz-engine.js?v=2.3.0';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -342,19 +342,261 @@ function selectedKeySignatureModifiers(accidental, notes) {
     : '';
 }
 
-function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections) {
-  const rootLetter = selections[0]?.letter || 'C';
-  const rootIndex = NOTE_LETTERS.indexOf(rootLetter);
-  const chordNotes = selections.map((selection, index) => {
-    if (!selection) return null;
-    const note = mode === 'key-signature' ? selection.letter : `${selection.letter}${selection.accidental || ''}`;
-    const octave = 4 + Math.floor((rootIndex + index * 2) / NOTE_LETTERS.length);
-    return noteToAbc(note, octave);
-  }).filter(Boolean);
-  const keyModifiers = mode === 'key-signature' ? selectedKeySignatureModifiers(accidental, signatureNotes) : '';
+const TRIAD_STAFF_PITCHES = {
+  treble: [
+    { letter: 'F', octave: 5 }, { letter: 'E', octave: 5 }, { letter: 'D', octave: 5 },
+    { letter: 'C', octave: 5 }, { letter: 'B', octave: 4 }, { letter: 'A', octave: 4 },
+    { letter: 'G', octave: 4 }, { letter: 'F', octave: 4 }, { letter: 'E', octave: 4 },
+  ],
+  bass: [
+    { letter: 'A', octave: 3 }, { letter: 'G', octave: 3 }, { letter: 'F', octave: 3 },
+    { letter: 'E', octave: 3 }, { letter: 'D', octave: 3 }, { letter: 'C', octave: 3 },
+    { letter: 'B', octave: 2 }, { letter: 'A', octave: 2 }, { letter: 'G', octave: 2 },
+  ],
+};
+
+const TRIAD_SIGNATURE_PITCHES = {
+  treble: [
+    { letter: 'G', octave: 5 }, { letter: 'F', octave: 5 }, { letter: 'E', octave: 5 },
+    { letter: 'D', octave: 5 }, { letter: 'C', octave: 5 }, { letter: 'B', octave: 4 },
+    { letter: 'A', octave: 4 }, { letter: 'G', octave: 4 }, { letter: 'F', octave: 4 },
+    { letter: 'E', octave: 4 }, { letter: 'D', octave: 4 },
+  ],
+  bass: [
+    { letter: 'B', octave: 3 }, { letter: 'A', octave: 3 }, { letter: 'G', octave: 3 },
+    { letter: 'F', octave: 3 }, { letter: 'E', octave: 3 }, { letter: 'D', octave: 3 },
+    { letter: 'C', octave: 3 }, { letter: 'B', octave: 2 }, { letter: 'A', octave: 2 },
+    { letter: 'G', octave: 2 }, { letter: 'F', octave: 2 },
+  ],
+};
+
+function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, selectedNoteIndex, clef, onStaffClick, onStaffHover) {
+  const keyModifiers = mode === 'key-signature' && accidental !== 'none'
+    ? selectedKeySignatureModifiers(accidental, signatureNotes)
+    : '';
+  const abcNotes = selections.map((selection) => {
+    const pitch = `${selection.letter}${mode === 'written-accidentals' ? selection.accidental || '' : ''}`;
+    return noteToAbc(pitch, selection.octave);
+  });
+  const keySignaturePadding = mode === 'key-signature' ? 'y4 y4 ' : '';
   return {
-    abc: `X:1\nM:none\nL:1/4\nK:C${keyModifiers ? ` ${keyModifiers}` : ''}\nV:1 clef=treble\n${chordNotes.length ? `[${chordNotes.join('')}]4` : 'y4'}`,
-    alt: chordNotes.length ? 'Tonic triad being built in treble clef' : 'Empty treble-clef staff for building a tonic triad',
+    abc: `X:1\nM:none\nL:1/4\nK:C${keyModifiers ? ` ${keyModifiers}` : ''}\nV:1 clef=${clef}\n${abcNotes.length ? `${keySignaturePadding}[${abcNotes.join('')}]4` : 'y4'}`,
+    alt: `${abcNotes.length ? 'Tonic triad in progress' : 'Empty'} ${clef}-clef staff. Click a line or space to add a note.`,
+    scale: 1.6,
+    onRendered(element) {
+      const svg = element.querySelector('svg');
+      const staff = svg?.querySelector('g.abcjs-staff');
+      if (!svg || !staff) return;
+      let bounds = staff.getBBox();
+      if (!bounds.height || !bounds.width) return;
+      // ABCJS sizes staff lines to the current music. That width changes as
+      // notes are added, which shifts the key-signature/triad zones beneath a
+      // stationary pointer. Extend the five staff-line paths to a fixed width.
+      const viewBoxWidth = svg.viewBox?.baseVal?.width || Number.parseFloat(svg.getAttribute('width'));
+      const stableStaffEnd = viewBoxWidth > 0 ? viewBoxWidth * 0.98 : bounds.x + bounds.width;
+      [...staff.children]
+        .filter((child) => child.tagName.toLowerCase() === 'path')
+        .forEach((line) => {
+          const values = [...line.getAttribute('d').matchAll(/-?\d+(?:\.\d+)?/g)].map(([value]) => Number(value));
+          if (values.length < 8) return;
+          line.setAttribute('d', `M ${values[0]} ${values[1]} L ${stableStaffEnd} ${values[3]} L ${stableStaffEnd} ${values[5]} L ${values[6]} ${values[7]} z`);
+        });
+      bounds = staff.getBBox();
+
+      const previousLayer = svg.querySelector('.triad-staff-hit-layer');
+      previousLayer?.remove();
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const layer = document.createElementNS(svgNS, 'g');
+      layer.setAttribute('class', 'triad-staff-hit-layer');
+      const cursorPreview = document.createElementNS(svgNS, 'g');
+      cursorPreview.setAttribute('class', 'triad-cursor-preview');
+      cursorPreview.setAttribute('pointer-events', 'none');
+      const pitches = TRIAD_STAFF_PITCHES[clef] || TRIAD_STAFF_PITCHES.treble;
+      const signaturePitches = TRIAD_SIGNATURE_PITCHES[clef] || TRIAD_SIGNATURE_PITCHES.treble;
+      const halfLineSpace = bounds.height / 8;
+      // The key-signature input zone starts at the staff's left edge so it
+      // visibly includes the clef as well as the accidental positions.
+      const keyStart = bounds.x;
+      const keyEnd = bounds.x + bounds.width * 0.43;
+      const noteStart = bounds.x + bounds.width * (mode === 'key-signature' ? 0.43 : 0.16);
+      const staffEnd = bounds.x + bounds.width * 0.98;
+      const noteheads = [...svg.querySelectorAll('.abcjs-notehead')].slice(0, selections.length).map((head) => {
+        const box = head.getBoundingClientRect();
+        return { element: head, x: box.left + box.width / 2, y: box.top + box.height / 2, width: box.width, height: box.height };
+      });
+      const showCursorPreview = (event, zone, pitch) => {
+        const matrix = svg.getScreenCTM();
+        if (!matrix || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+        const hoveredNoteIndex = zone === 'notes' ? noteheads.findIndex((head) =>
+          Math.abs(event.clientX - head.x) <= Math.max(12, head.width)
+          && Math.abs(event.clientY - head.y) <= Math.max(10, head.height)
+        ) : -1;
+        if (hoveredNoteIndex >= 0) {
+          cursorPreview.replaceChildren();
+          onStaffHover({ zone, pitch, action: 'select', index: hoveredNoteIndex });
+          return;
+        }
+        const existingSignatureIndex = zone === 'signature' ? signatureNotes.indexOf(pitch.letter) : -1;
+        if (existingSignatureIndex < 0 && zone === 'signature' && signatureNotes.length >= 7) {
+          cursorPreview.replaceChildren();
+          onStaffHover({ zone, pitch, action: 'limit' });
+          return;
+        }
+        if (zone === 'notes' && selections.length >= 7) {
+          cursorPreview.replaceChildren();
+          onStaffHover({ zone, pitch, action: 'limit' });
+          return;
+        }
+        const point = svg.createSVGPoint();
+        point.x = event.clientX;
+        point.y = event.clientY;
+        const local = point.matrixTransform(matrix.inverse());
+        const isSignature = zone === 'signature';
+        const sourcePitches = isSignature ? signaturePitches : pitches;
+        const firstCenter = bounds.y - (isSignature ? halfLineSpace : 0);
+        const row = sourcePitches.indexOf(pitch);
+        const centerY = firstCenter + Math.max(0, row) * halfLineSpace;
+        cursorPreview.replaceChildren();
+
+        if (isSignature) {
+          const glyph = document.createElementNS(svgNS, 'text');
+          glyph.setAttribute('class', 'triad-cursor-accidental');
+          glyph.setAttribute('x', String(local.x - halfLineSpace * 2));
+          glyph.setAttribute('y', String(local.y));
+          glyph.setAttribute('font-size', String(halfLineSpace * 2.8));
+          glyph.setAttribute('text-anchor', 'middle');
+          glyph.setAttribute('dominant-baseline', 'central');
+          glyph.textContent = accidental === 'sharp' ? '♯' : '♭';
+          cursorPreview.appendChild(glyph);
+        } else {
+          const note = document.createElementNS(svgNS, 'g');
+          note.setAttribute('class', 'triad-cursor-note');
+          const noteX = local.x - (halfLineSpace * 3);
+          const notehead = document.createElementNS(svgNS, 'ellipse');
+          notehead.setAttribute('cx', String(noteX));
+          notehead.setAttribute('cy', String(centerY));
+          notehead.setAttribute('rx', String(halfLineSpace * 0.84));
+          notehead.setAttribute('ry', String(halfLineSpace * 0.52));
+          notehead.setAttribute('transform', `rotate(-20 ${noteX} ${centerY})`);
+          note.appendChild(notehead);
+
+          const stem = document.createElementNS(svgNS, 'line');
+          const aboveMiddleLine = centerY < bounds.y + halfLineSpace * 4;
+          const stemX = noteX + (aboveMiddleLine ? -halfLineSpace * 0.72 : halfLineSpace * 0.72);
+          const stemEndY = centerY + (aboveMiddleLine ? halfLineSpace * 7 : -halfLineSpace * 7);
+          stem.setAttribute('x1', String(stemX));
+          stem.setAttribute('x2', String(stemX));
+          stem.setAttribute('y1', String(centerY));
+          stem.setAttribute('y2', String(stemEndY));
+          stem.setAttribute('stroke-width', String(halfLineSpace * 0.18));
+          note.appendChild(stem);
+          cursorPreview.appendChild(note);
+        }
+        onStaffHover({ zone, pitch, action: existingSignatureIndex >= 0 ? 'remove' : 'add' });
+      };
+      const handlePitch = (event, zone, pitch) => {
+        event.preventDefault();
+        // Each transparent staff-row target owns the pitch previewed on hover.
+        // Use that same pitch on click so the displayed preview and inserted note
+        // cannot drift by a staff step due to SVG coordinate rounding.
+        const pointerPitch = pitch;
+        if (zone === 'signature' && accidental && accidental !== 'none') {
+          const selectedHead = noteheads.findIndex((head) =>
+            Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+              && Math.abs(event.clientX - head.x) <= Math.max(12, head.width)
+              && Math.abs(event.clientY - head.y) <= Math.max(10, head.height)
+          );
+          if (selectedHead >= 0) {
+            onStaffClick({ type: 'select-note', index: selectedHead });
+            return;
+          }
+          onStaffClick({ type: 'signature', letter: pointerPitch.letter });
+          return;
+        }
+        if (zone === 'notes') {
+          const selectedHead = noteheads.findIndex((head) =>
+            Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+              && Math.abs(event.clientX - head.x) <= Math.max(12, head.width)
+              && Math.abs(event.clientY - head.y) <= Math.max(10, head.height)
+          );
+          if (selectedHead >= 0) {
+            onStaffClick({ type: 'select-note', index: selectedHead });
+            return;
+          }
+          onStaffClick({ type: 'add-note', letter: pointerPitch.letter, octave: pointerPitch.octave });
+        }
+      };
+
+      const addPitchTargets = (zone, x, width) => {
+        const zonePitches = zone === 'signature' ? signaturePitches : pitches;
+        const firstCenter = bounds.y - (zone === 'signature' ? halfLineSpace : 0);
+        zonePitches.forEach((pitch, index) => {
+          const centerY = firstCenter + (index * halfLineSpace);
+          const target = document.createElementNS(svgNS, 'rect');
+          target.setAttribute('class', 'triad-staff-hit');
+          target.style.cursor = 'none';
+          target.setAttribute('x', String(x));
+          target.setAttribute('y', String(centerY - halfLineSpace / 2));
+          target.setAttribute('width', String(width));
+          target.setAttribute('height', String(halfLineSpace));
+          target.setAttribute('fill', 'transparent');
+          target.setAttribute('pointer-events', 'all');
+          target.setAttribute('role', 'button');
+          target.setAttribute('tabindex', '0');
+          target.setAttribute('aria-label', zone === 'signature'
+            ? `Add ${pitch.letter}${accidental === 'sharp' ? ' sharp' : ' flat'} to the key signature`
+            : `Add ${pitch.letter}${pitch.octave} to the triad`);
+          const activate = (event) => handlePitch(event, zone, pitch);
+          target.addEventListener('click', activate);
+          target.addEventListener('pointerenter', (event) => showCursorPreview(event, zone, pitch));
+          target.addEventListener('pointermove', (event) => showCursorPreview(event, zone, pitch));
+          target.addEventListener('pointerleave', () => {
+            cursorPreview.replaceChildren();
+            onStaffHover(null);
+          });
+          target.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') activate(event);
+          });
+          layer.appendChild(target);
+        });
+      };
+
+      if (mode === 'key-signature') {
+        const zones = document.createElementNS(svgNS, 'g');
+        zones.setAttribute('class', 'triad-staff-zones');
+        zones.setAttribute('pointer-events', 'none');
+        const signatureZone = document.createElementNS(svgNS, 'rect');
+        signatureZone.setAttribute('class', 'triad-staff-zone triad-staff-zone-signature');
+        signatureZone.setAttribute('x', String(keyStart));
+        signatureZone.setAttribute('y', String(bounds.y - halfLineSpace));
+        signatureZone.setAttribute('width', String(keyEnd - keyStart));
+        signatureZone.setAttribute('height', String(bounds.height + halfLineSpace));
+        zones.appendChild(signatureZone);
+        const noteZone = document.createElementNS(svgNS, 'rect');
+        noteZone.setAttribute('class', 'triad-staff-zone triad-staff-zone-notes');
+        noteZone.setAttribute('x', String(noteStart));
+        noteZone.setAttribute('y', String(bounds.y));
+        noteZone.setAttribute('width', String(staffEnd - noteStart));
+        noteZone.setAttribute('height', String(bounds.height));
+        zones.appendChild(noteZone);
+        [keyStart, keyEnd, staffEnd].forEach((x) => {
+          const boundary = document.createElementNS(svgNS, 'line');
+          boundary.setAttribute('class', 'triad-staff-zone-boundary');
+          boundary.setAttribute('x1', String(x));
+          boundary.setAttribute('x2', String(x));
+          boundary.setAttribute('y1', String(bounds.y - halfLineSpace));
+          boundary.setAttribute('y2', String(bounds.y + bounds.height));
+          zones.appendChild(boundary);
+        });
+        layer.appendChild(zones);
+        if (accidental && accidental !== 'none') addPitchTargets('signature', keyStart, keyEnd - keyStart);
+      }
+      addPitchTargets('notes', noteStart, staffEnd - noteStart);
+
+      if (selectedNoteIndex !== null && noteheads[selectedNoteIndex]) noteheads[selectedNoteIndex].element.classList.add('triad-note-selected');
+      layer.appendChild(cursorPreview);
+      svg.appendChild(layer);
+    },
   };
 }
 
@@ -570,112 +812,210 @@ function renderTonicTriadAnswers(item) {
   const builder = document.createElement('div');
   builder.className = 'tonic-triad-builder';
   const preview = document.createElement('div');
-  preview.className = 'key-signature-preview';
-  preview.setAttribute('role', 'img');
+  preview.className = 'key-signature-preview triad-staff-preview';
+  preview.setAttribute('role', 'group');
+  preview.setAttribute('aria-label', 'Interactive staff for building a tonic triad');
+  const zoneLabels = document.createElement('div');
+  zoneLabels.className = 'triad-zone-labels';
+  const signatureZoneLabel = document.createElement('div');
+  signatureZoneLabel.className = 'triad-zone-label triad-zone-label-signature';
+  const signatureZoneTitle = document.createElement('strong');
+  signatureZoneTitle.textContent = 'Key signature';
+  const signatureZoneHelp = document.createElement('span');
+  signatureZoneHelp.className = 'triad-zone-help';
+  const noteZoneLabel = document.createElement('div');
+  noteZoneLabel.className = 'triad-zone-label triad-zone-label-notes';
+  const noteZoneTitle = document.createElement('strong');
+  noteZoneTitle.textContent = 'Triad notes';
+  const noteZoneHelp = document.createElement('span');
+  noteZoneHelp.className = 'triad-zone-help';
+  noteZoneHelp.textContent = 'Click the staff to add notes';
+  signatureZoneLabel.append(signatureZoneTitle, signatureZoneHelp);
+  noteZoneLabel.append(noteZoneTitle, noteZoneHelp);
+  zoneLabels.append(signatureZoneLabel, noteZoneLabel);
   const signatureControls = document.createElement('div');
   signatureControls.className = 'triad-signature-controls';
-  const chordControls = document.createElement('section');
-  chordControls.className = 'triad-chord-controls';
-  chordControls.innerHTML = '<h3>Build the chord</h3>';
-  const slots = document.createElement('div');
-  slots.className = 'triad-note-slots';
-  const noteLetters = document.createElement('div');
-  noteLetters.className = 'triad-note-letters';
+  const instructions = document.createElement('p');
+  instructions.className = 'triad-builder-instructions';
+  instructions.textContent = item.triadMode === 'key-signature'
+    ? 'Choose sharps or flats, then click positions in the left zone in the correct order. Use the right zone to enter the root, third, and fifth.'
+    : 'Click a staff line or space to add a note. Enter the root, third, and fifth in order. Click a note to select it, then choose an accidental.';
+  const noteTools = document.createElement('div');
+  noteTools.className = 'triad-note-tools';
   const accidentals = document.createElement('div');
   accidentals.className = 'triad-accidental-controls';
-  let signatureNotesRow = null;
+  const accidentalLabel = document.createElement('strong');
+  accidentalLabel.className = 'triad-accidental-label';
+  accidentalLabel.textContent = 'Accidental for selected note';
+  const noteChips = document.createElement('div');
+  noteChips.className = 'triad-note-chips';
+  const noteChipsLabel = document.createElement('strong');
+  noteChipsLabel.className = 'triad-note-chips-label';
+  noteChipsLabel.textContent = 'Entered notes · root, third, fifth in order';
+  const noteStatus = document.createElement('p');
+  noteStatus.className = 'triad-note-status';
+  noteStatus.setAttribute('aria-live', 'polite');
+  const removeNote = document.createElement('button');
+  removeNote.type = 'button';
+  removeNote.className = 'triad-remove-note';
+  removeNote.textContent = 'Remove selected note';
   const selectedSignatureNotes = [];
-  const selections = [null, null, null];
+  const selections = [];
   let signatureAccidental = item.triadMode === 'written-accidentals' ? 'none' : null;
-  let activeSlot = 0;
+  let activeNoteIndex = null;
 
-  const signatureReady = () => signatureAccidental === 'none' || selectedSignatureNotes.length > 0;
+  const signatureReady = () => item.triadMode !== 'key-signature'
+    || signatureAccidental === 'none'
+    || (['sharp', 'flat'].includes(signatureAccidental) && selectedSignatureNotes.length > 0);
+  const onStaffClick = (action) => {
+    if (action.type === 'signature') {
+      const existingIndex = selectedSignatureNotes.indexOf(action.letter);
+      if (existingIndex >= 0) selectedSignatureNotes.splice(existingIndex, 1);
+      else if (selectedSignatureNotes.length < 7) selectedSignatureNotes.push(action.letter);
+      update();
+      return;
+    }
+    if (action.type === 'select-note') {
+      activeNoteIndex = action.index;
+      update();
+      return;
+    }
+    if (action.type === 'add-note' && selections.length < 7) {
+      selections.push({ letter: action.letter, octave: action.octave, accidental: '' });
+      activeNoteIndex = selections.length - 1;
+      update();
+    }
+  };
+  const currentNoteStatus = () => item.triadMode === 'key-signature' && !signatureAccidental
+    ? 'Choose sharps, flats, or no key signature before entering notes.'
+    : item.triadMode === 'key-signature' && signatureAccidental !== 'none'
+      ? `Key signature: ${selectedSignatureNotes.length}/7 accidentals added in click order. Notes: ${selections.length}/7.`
+      : `Notes: ${selections.length}/7${activeNoteIndex === null ? '. Click a note to select it.' : `. Note ${activeNoteIndex + 1} selected.`}`;
+  const onStaffHover = (hover) => {
+    if (!hover) {
+      noteStatus.textContent = currentNoteStatus();
+      return;
+    }
+    const { zone, pitch, action, index } = hover;
+    if (zone === 'signature' && signatureAccidental && signatureAccidental !== 'none') {
+      const symbol = signatureAccidental === 'sharp' ? '♯' : '♭';
+      noteStatus.textContent = action === 'remove'
+        ? `Click to remove ${pitch.letter}${symbol} from the key signature`
+        : action === 'limit'
+          ? 'Key signature is limited to 7 accidentals.'
+          : `Will add ${pitch.letter}${symbol} to the key signature (at ${pitch.letter}${pitch.octave})`;
+      return;
+    }
+    noteStatus.textContent = action === 'select'
+      ? `Click to select note ${index + 1}`
+      : action === 'limit'
+        ? 'Triad is limited to 7 notes.'
+        : `Will add ${pitch.letter}${pitch.octave} to the triad`;
+  };
   const update = () => {
-    renderNotation(preview, makeTriadPreviewNotation(item.triadMode, signatureAccidental, selectedSignatureNotes, selections), 520);
+    renderNotation(preview, makeTriadPreviewNotation(
+      item.triadMode,
+      signatureAccidental,
+      selectedSignatureNotes,
+      selections,
+      activeNoteIndex,
+      item.triad?.clef || 'treble',
+      onStaffClick,
+      onStaffHover,
+    ), 520);
     signatureControls.querySelectorAll('[data-signature-mode]').forEach((button) => {
       const active = button.dataset.signatureMode === signatureAccidental;
       button.classList.toggle('selected', active);
       button.setAttribute('aria-checked', String(active));
     });
-    signatureControls.querySelectorAll('[data-signature-note]').forEach((button) => {
-      const active = selectedSignatureNotes.includes(button.dataset.signatureNote);
-      button.classList.toggle('selected', active);
-      button.setAttribute('aria-pressed', String(active));
-      button.textContent = `${button.dataset.signatureNote}${signatureAccidental === 'sharp' ? '♯' : '♭'}`;
-    });
-    if (signatureNotesRow) signatureNotesRow.hidden = !signatureAccidental || signatureAccidental === 'none';
-    const canBuildChord = item.triadMode === 'written-accidentals' || signatureReady();
-    chordControls.hidden = !canBuildChord;
-    slots.replaceChildren();
-    ['Root (1)', 'Third (3)', 'Fifth (5)'].forEach((label, index) => {
-      const button = document.createElement('button');
-      button.type = 'button'; button.className = 'triad-slot-button';
-      button.classList.toggle('selected', activeSlot === index);
-      button.textContent = selections[index] ? `${label}: ${formatPitchName(`${selections[index].letter}${item.triadMode === 'written-accidentals' ? selections[index].accidental || '' : ''}`)}` : label;
-      button.addEventListener('click', () => { activeSlot = index; update(); });
-      slots.appendChild(button);
-    });
-    noteLetters.replaceChildren();
-    NOTE_LETTERS.forEach((letter) => {
-      const button = document.createElement('button');
-      button.type = 'button'; button.className = 'key-note-button'; button.textContent = letter;
-      button.classList.toggle('selected', selections[activeSlot]?.letter === letter);
-      button.addEventListener('click', () => {
-        selections[activeSlot] = { letter, accidental: selections[activeSlot]?.accidental || '' };
-        update();
-      });
-      noteLetters.appendChild(button);
-    });
+    const signatureIsActive = item.triadMode === 'key-signature' && signatureAccidental && signatureAccidental !== 'none';
+    signatureControls.hidden = item.triadMode !== 'key-signature';
+    zoneLabels.hidden = item.triadMode !== 'key-signature';
+    signatureZoneHelp.textContent = signatureAccidental === 'sharp'
+      ? 'Click to add sharps in order'
+      : signatureAccidental === 'flat'
+        ? 'Click to add flats in order'
+        : signatureAccidental === 'none'
+          ? 'No accidentals selected'
+          : 'Choose sharps or flats first';
+    accidentalLabel.hidden = item.triadMode !== 'written-accidentals';
     accidentals.replaceChildren();
     if (item.triadMode === 'written-accidentals') {
-      [['b', '♭'], ['', '♮'], ['#', '♯']].forEach(([value, label]) => {
+      [['bb', '𝄫', 'Double flat'], ['b', '♭', 'Flat'], ['', '♮', 'Neutral'], ['#', '♯', 'Sharp'], ['##', '𝄪', 'Double sharp']].forEach(([value, symbol, label]) => {
         const button = document.createElement('button');
-        button.type = 'button'; button.className = 'key-mode-button'; button.textContent = label;
-        button.classList.toggle('selected', selections[activeSlot]?.accidental === value);
-        button.disabled = !selections[activeSlot];
-        button.addEventListener('click', () => { if (selections[activeSlot]) selections[activeSlot].accidental = value; update(); });
+        button.type = 'button';
+        button.className = 'key-mode-button triad-accidental-button';
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        button.textContent = `${symbol} ${label}`;
+        button.classList.toggle('selected', selections[activeNoteIndex]?.accidental === value);
+        button.disabled = activeNoteIndex === null;
+        button.addEventListener('click', () => {
+          if (selections[activeNoteIndex]) selections[activeNoteIndex].accidental = value;
+          update();
+        });
         accidentals.appendChild(button);
       });
     }
-    const selectedNotes = selections.map((selection) => selection && (item.triadMode === 'key-signature' ? selection.letter : `${selection.letter}${selection.accidental || ''}`));
-    state.selected = canBuildChord && selectedNotes.every(Boolean)
-      ? JSON.stringify({ signature: item.triadMode === 'key-signature' ? keySignatureValue(signatureAccidental, selectedSignatureNotes) : 'none', notes: selectedNotes })
+    const selectedNotes = selections.map((selection) => `${selection.letter}${item.triadMode === 'written-accidentals' ? selection.accidental || '' : ''}`);
+    const signature = item.triadMode === 'key-signature'
+      ? signatureAccidental === 'none' ? 'none' : signatureAccidental ? keySignatureValue(signatureAccidental, selectedSignatureNotes) : null
+      : 'none';
+    state.selected = signatureReady() && selections.length >= 3
+      ? JSON.stringify({ signature, notes: selectedNotes })
       : null;
     $('next-button').disabled = !state.selected;
     $('next-button').textContent = state.selected
       ? (state.current === state.test.length - 1 ? 'Finish test' : 'Next question')
-      : item.triadMode === 'key-signature' && !canBuildChord ? 'Build the key signature first' : `Build the ${item.triadFunction || 'tonic'} triad`;
+      : item.triadMode === 'key-signature' && !signatureReady() ? 'Build the key signature first' : `Add at least three notes`;
+
+    noteChips.replaceChildren();
+    selections.forEach((selection, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'triad-note-chip';
+      button.classList.toggle('selected', activeNoteIndex === index);
+      button.setAttribute('aria-pressed', String(activeNoteIndex === index));
+      button.setAttribute('aria-label', `Select note ${formatPitchName(`${selection.letter}${item.triadMode === 'written-accidentals' ? selection.accidental || '' : ''}`)} ${index + 1}`);
+      button.textContent = `${index + 1}. ${formatPitchName(`${selection.letter}${item.triadMode === 'written-accidentals' ? selection.accidental || '' : ''}`)}`;
+      button.addEventListener('click', () => { activeNoteIndex = index; update(); });
+      noteChips.appendChild(button);
+    });
+    removeNote.disabled = activeNoteIndex === null;
+    noteStatus.textContent = currentNoteStatus();
+    noteTools.hidden = selections.length === 0;
   };
 
   if (item.triadMode === 'key-signature') {
     const modes = document.createElement('div');
-    modes.className = 'key-signature-modes';
-    [['sharp', '♯ Sharps'], ['flat', '♭ Flats'], ['none', 'No accidentals']].forEach(([type, label]) => {
+    modes.className = 'key-signature-modes triad-signature-modes';
+    modes.setAttribute('role', 'radiogroup');
+    modes.setAttribute('aria-label', 'Key signature accidental type');
+    const modesLabel = document.createElement('strong');
+    modesLabel.className = 'triad-signature-modes-label';
+    modesLabel.textContent = 'Key signature';
+    signatureControls.appendChild(modesLabel);
+    [['sharp', '♯ Sharps'], ['flat', '♭ Flats'], ['none', 'No key signature']].forEach(([type, label]) => {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'key-mode-button'; button.dataset.signatureMode = type; button.textContent = label;
       button.setAttribute('role', 'radio'); button.setAttribute('aria-checked', 'false');
-      button.addEventListener('click', () => { signatureAccidental = type; selectedSignatureNotes.length = 0; update(); });
-      modes.appendChild(button);
-    });
-    const notes = document.createElement('div');
-    notes.className = 'key-signature-notes';
-    signatureNotesRow = notes;
-    NOTE_LETTERS.forEach((note) => {
-      const button = document.createElement('button');
-      button.type = 'button'; button.className = 'key-note-button'; button.dataset.signatureNote = note;
-      button.textContent = note;
       button.addEventListener('click', () => {
-        const selectedIndex = selectedSignatureNotes.indexOf(note);
-        if (selectedIndex >= 0) selectedSignatureNotes.splice(selectedIndex, 1);
-        else selectedSignatureNotes.push(note);
+        signatureAccidental = type;
+        selectedSignatureNotes.length = 0;
         update();
       });
-      notes.appendChild(button);
+      modes.appendChild(button);
     });
-    signatureControls.append(modes, notes);
+    signatureControls.appendChild(modes);
   }
-  chordControls.append(slots, noteLetters, accidentals);
-  builder.append(preview, signatureControls, chordControls);
+  removeNote.addEventListener('click', () => {
+    if (activeNoteIndex === null) return;
+    selections.splice(activeNoteIndex, 1);
+    activeNoteIndex = selections.length ? Math.min(activeNoteIndex, selections.length - 1) : null;
+    update();
+  });
+  noteTools.append(noteChipsLabel, noteChips, accidentalLabel, accidentals, removeNote);
+  builder.append(signatureControls, zoneLabels, preview, instructions, noteStatus, noteTools);
   answers.appendChild(builder);
   update();
 }

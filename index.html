@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="ABRSM Grade 1–5 music theory quiz, including terms, signs, notation, and intervals." />
     <title>Music Theory Quiz</title>
-    <link rel="stylesheet" href="styles.css?v=2.4.1" />
+    <link rel="stylesheet" href="styles.css?v=2.5.0" />
     <script src="interval-matrix.js" defer></script>
     <script src="vendor/abcjs-basic-min.js" defer></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script>
       window.ABRSM_HISTORY_API_URL = 'https://api.abrsm.huynq.me/api/v1/history/sync';
     </script>
-    <script type="module" src="app.js?v=2.4.1"></script>
+    <script type="module" src="app.js?v=2.5.0"></script>
   </head>
   <body>
     <main class="app-shell">
@@ -125,7 +125,8 @@
         </div>
         <p id="stats-sync-status" class="stats-sync-status" role="status"></p>
         <section id="stats-summary-section" class="stats-summary-section" aria-labelledby="stats-summary-title">
-          <h3 id="stats-summary-title" class="stats-section-title">By category</h3>
+          <h3 id="stats-summary-title" class="stats-section-title">By category and question type</h3>
+          <p class="stats-type-note">Type totals include unanswered questions in new tests. Older test history counts recorded answers only.</p>
           <div id="stats-category-summary" class="stats-category-summary"></div>
         </section>
         <h3 id="stats-history-heading" class="stats-section-title">Past tests</h3>
@@ -151,7 +152,7 @@
 
         <article class="question-card">
           <div class="question-meta"><span id="grade-badge" class="grade-badge">Grade 1</span><span class="question-meta-right"><span id="question-timer" class="question-timer hidden" aria-label="Time remaining">20s</span><span id="question-number">01</span></span></div>
-          <h2 id="question-text"></h2>
+          <h2 id="question-text" aria-live="polite"></h2>
           <div id="question-image-wrap" class="question-image-wrap hidden"><img id="question-image" alt="Musical notation for this question" /></div>
           <div id="question-notation-wrap" class="question-notation-wrap hidden"><div id="question-notation" role="img"></div></div>
           <div id="answers" class="answers" role="radiogroup" aria-label="Answer choices"></div>
@@ -161,6 +162,7 @@
         <section id="practice-explanation" class="practice-explanation hidden" aria-live="polite" aria-labelledby="practice-result-title">
           <h2 id="practice-result-title"></h2>
           <p class="practice-correct-answer"><strong>Correct answer:</strong> <span id="practice-correct-answer"></span></p>
+          <p id="practice-wrong-feedback" class="practice-wrong-feedback hidden"><strong>Why that answer was wrong:</strong> <span id="practice-wrong-feedback-text"></span></p>
           <p class="practice-explanation-copy"><strong>Explanation:</strong> <span id="practice-explanation-text"></span></p>
           <button id="practice-next-button" class="primary-button" type="button">Next question</button>
         </section>

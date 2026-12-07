@@ -109,3 +109,34 @@ test('applied clef, rhythm-grouping, and cadence-chord question types are genera
     }
   }
 });
+
+test('each full test includes its grade-appropriate applied question types', () => {
+  for (const grade of [3, 4, 5]) {
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const pitches = withSeed(grade * 10000 + seed, () => engine.createPitchesTest(15, grade));
+      assert.ok(pitches.some((question) => question.questionForm === 'clef-transposition'),
+        `Grade ${grade} pitch test ${seed} is missing clef transposition`);
+
+      const rhythms = withSeed(grade * 20000 + seed, () => engine.createTimeSignaturesTest(15, grade));
+      assert.ok(rhythms.some((question) => question.questionForm === 'rhythm-grouping'),
+        `Grade ${grade} time-signature test ${seed} is missing rhythm grouping`);
+    }
+    if (grade === 5) {
+      for (let seed = 1; seed <= 12; seed += 1) {
+        const triads = withSeed(grade * 30000 + seed, () => engine.createTonicTriadsTest(15, grade));
+        assert.ok(triads.some((question) => question.questionForm === 'cadence-chord-choice'),
+          `Grade 5 triad test ${seed} is missing cadence chord choice`);
+      }
+    }
+  }
+});
+
+test('clef transposition feedback names the actual shuffled correct option', () => {
+  for (let seed = 1; seed <= 20; seed += 1) {
+    const testQuestions = withSeed(seed, () => engine.createPitchesTest(15, 3));
+    testQuestions.filter((question) => question.questionForm === 'clef-transposition').forEach((question) => {
+      assert.match(question.explanation, new RegExp(`option ${question.correct}\\b`));
+      assert.equal(question.optionShifts[question.correct], question.transpositionShift);
+    });
+  }
+});

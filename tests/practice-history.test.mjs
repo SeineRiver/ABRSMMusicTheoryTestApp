@@ -14,8 +14,8 @@ globalThis.window = Object.assign(new EventTarget(), {
 globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
 const history = await import('../js/history.js');
 const { state } = await import('../js/state.js');
-const { testStats, testQuestionsHref } = await import('../js/practice-stats.js');
-const { questionFromHistoryAttempt, formatHistoryAnswer } = await import('../js/question-review.js');
+const { testStats, testQuestionsHref, questionFormPerformance } = await import('../js/practice-stats.js');
+const { questionFromHistoryAttempt, formatHistoryAnswer, buildWrongAnswerExplanation } = await import('../js/question-review.js');
 
 const session = (id, extra = {}) => ({ id, category: 'terms', status: 'completed', startedAt: '2026-11-13T08:00:00Z', questionCount: 2, attemptCount: 2, correctCount: 1, wrongCount: 1, ...extra });
 const attempt = (id, sessionId, extra = {}) => ({ id, sessionId, questionId: `q-${id}`, skillId: 'terms.test', category: 'terms', wasCorrect: false, attemptedAt: '2026-11-13T08:01:00Z', questionSnapshot: { question: 'Saved question?', category: 'terms', grade: 2 }, selectedAnswer: 'wrong', correctAnswer: 'right', ...extra });
@@ -62,11 +62,50 @@ test('answers and exact generated notation are stored locally and survive a modu
   const persisted = JSON.parse(stored.get(key));
   assert.equal(persisted.sessions[0].score, 1);
   assert.equal(persisted.sessions[0].wrongCount, 1);
+  assert.deepEqual(persisted.sessions[0].questionFormCounts, { other: 2 });
   const reloaded = await import(`../js/history.js?reload=${Date.now()}`);
   assert.equal(reloaded.practiceHistory.attempts.length, 2);
   const wrong = reloaded.practiceHistory.attempts.find(a => !a.wasCorrect);
   assert.deepEqual(questionFromHistoryAttempt(wrong).notation, notation);
   assert.equal(wrong.timedOut, true);
+});
+
+test('question-type stats count unanswered questions in new sessions', () => {
+  const data = {
+    sessions: [session('forms', {
+      category: 'time-signatures', questionCount: 3, attemptCount: 2,
+      questionFormCounts: { 'rhythm-grouping': 2, 'time-signature-identification': 1 },
+    })],
+    attempts: [
+      attempt('group-right', 'forms', { category: 'time-signatures', questionForm: 'rhythm-grouping', wasCorrect: true }),
+      attempt('group-open', 'forms', { category: 'time-signatures', questionForm: 'rhythm-grouping', wasCorrect: false }),
+    ],
+  };
+  const groups = questionFormPerformance(data);
+  const rhythm = groups.find((group) => group.form === 'rhythm-grouping');
+  const unanswered = groups.find((group) => group.form === 'time-signature-identification');
+  assert.deepEqual([rhythm.correct, rhythm.total, rhythm.answered, rhythm.score, rhythm.includesUnanswered], [1, 2, 2, 0.5, true]);
+  assert.deepEqual([unanswered.correct, unanswered.total, unanswered.answered, unanswered.score], [0, 1, 0, 0]);
+});
+
+test('legacy question-type stats count answered questions only', () => {
+  const data = {
+    sessions: [session('legacy', { questionCount: 10, attemptCount: 1 })],
+    attempts: [attempt('legacy-a', 'legacy', { questionForm: 'note-naming', wasCorrect: true })],
+  };
+  const [group] = questionFormPerformance(data);
+  assert.deepEqual([group.correct, group.total, group.includesUnanswered], [1, 1, false]);
+});
+
+test('wrong-answer feedback explains applied-question mistakes and timeouts', () => {
+  const clef = {
+    questionForm: 'clef-transposition', correct: 'C', targetClef: 'bass',
+    transpositionDirection: 'one octave lower', optionShifts: { A: 0, B: 1, C: -1, D: -2 },
+    options: ['A', 'B', 'C', 'D'],
+  };
+  assert.match(buildWrongAnswerExplanation(clef, 'A'), /same octave/);
+  assert.match(buildWrongAnswerExplanation({ questionForm: 'rhythm-grouping', options: ['2+3'], correct: '2+3', explanation: '' }, '3+2'), /beams or accents/);
+  assert.match(buildWrongAnswerExplanation({ questionForm: 'note-naming', correct: 'C4' }, null), /No answer was submitted/);
 });
 
 test('review formats saved builder answers from JSON snapshots', () => {

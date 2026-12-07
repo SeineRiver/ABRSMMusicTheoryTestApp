@@ -290,7 +290,7 @@ function makeIntervalRecognitionQuestion() {
     image: null,
     notation: {
       abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${notation}`,
-      alt: `${presentation} ${interval.name} in ${clef} clef with written accidentals`,
+      alt: `${presentation === 'harmonic' ? 'Two simultaneous notes' : 'Two successive notes'} in ${clef} clef with written accidentals`,
     },
     userAnswer: null,
   };
@@ -329,7 +329,7 @@ function makeCompoundIntervalRecognitionQuestion() {
     options: shuffle([compoundName, ...shuffle(labels.filter((label) => label !== compoundName)).slice(0, 3)]),
     explanation: `${compoundName} is an octave plus a ${interval.name.toLowerCase()}; it spans ${interval.semitones + 12} semitones.`,
     image: null,
-    notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${notation}`, alt: `${presentation} ${compoundName} in ${clef} clef` },
+    notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${notation}`, alt: `${presentation === 'harmonic' ? 'Two simultaneous notes' : 'Two successive notes'} in ${clef} clef` },
     userAnswer: null,
   };
 }
@@ -398,7 +398,7 @@ function makePitchQuestion() {
     image: null,
     notation: {
       abc: `X:1\nM:none\nL:1/4\nK:${key}\nV:1 clef=${clef}\n${noteToAbc(scaleNoteWithAccidental(note, true, signatureNotes), octave)}4`,
-      alt: `${correct} in ${clef} clef with the key signature of ${scaleName}`,
+      alt: `Single note in ${clef} clef with the key signature of ${scaleName}`,
     },
     userAnswer: null,
   };
@@ -424,7 +424,7 @@ function makeEnharmonicQuestion() {
     options: shuffle(options.map(formatPitchName)),
     explanation: `${formatPitchName(written)} and ${formatPitchName(equivalent)} sound at the same pitch, even though they are written differently.`,
     image: null,
-    notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${noteToAbc(written, octave)}4`, alt: `${formatPitchName(written)} in ${clef} clef` },
+    notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${noteToAbc(written, octave)}4`, alt: `Single note in ${clef} clef` },
     userAnswer: null,
   };
 }
@@ -463,9 +463,11 @@ function makeInstrumentTranspositionQuestion() {
 function transposeClefOptions(melody, sourceClef, targetClef, octaveShift) {
   const shifts = shuffle([octaveShift, 0, -octaveShift, octaveShift * 2]);
   const choices = {};
+  const optionShifts = {};
   let correct;
   shifts.forEach((shift, index) => {
     const label = String.fromCharCode(65 + index);
+    optionShifts[label] = shift;
     if (shift === octaveShift) correct = label;
     const notes = melody.map((entry) => `${noteToAbc(entry.note, entry.octave + shift)}4`);
     choices[label] = {
@@ -473,7 +475,7 @@ function transposeClefOptions(melody, sourceClef, targetClef, octaveShift) {
       alt: `Melody transposed from ${sourceClef} to ${targetClef} clef`,
     };
   });
-  return { choices, correct };
+  return { choices, correct, optionShifts };
 }
 
 function makeClefTranspositionQuestion(maximumGrade) {
@@ -492,7 +494,7 @@ function makeClefTranspositionQuestion(maximumGrade) {
   const start = Math.floor(Math.random() * 4);
   const melody = Array.from({ length: 4 }, (_, index) => ({ note: scale[(start + index) % 7], octave: 4 + Math.floor((start + index) / 7) }));
   const sourceAbc = melody.map((entry) => `${noteToAbc(entry.note, entry.octave)}4`).join(' ');
-  const { choices: optionNotations, correct } = transposeClefOptions(melody, source, target, shift);
+  const { choices: optionNotations, correct, optionShifts } = transposeClefOptions(melody, source, target, shift);
   const direction = shift < 0 ? 'one octave lower' : 'one octave higher';
   return {
     id: `clef-transposition-${source}-${target}-${key}-${Math.random().toString(36).slice(2, 8)}`,
@@ -505,7 +507,12 @@ function makeClefTranspositionQuestion(maximumGrade) {
     correct,
     options: Object.keys(optionNotations),
     optionNotations,
-    explanation: `Keep the note letters and accidentals from ${keyName}, change the clef to ${target}, then move every note ${direction}. The correct transcription is A. A common mistake is changing the clef but leaving the notes at the same octave, or moving them in the opposite direction.`,
+    optionShifts,
+    sourceClef: source,
+    targetClef: target,
+    transpositionShift: shift,
+    transpositionDirection: direction,
+    explanation: `Keep the note letters and accidentals from ${keyName}, change the clef to ${target}, then move every note ${direction}. The correct transcription is option ${correct}. A common mistake is changing the clef but leaving the notes at the same octave, or moving them in the opposite direction.`,
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/4\nK:${key}\nV:1 clef=${source}\n${sourceAbc}`, alt: `Four-note melody in ${source} clef, ${keyName}` },
     userAnswer: null,
@@ -896,7 +903,7 @@ function makeAdvancedRhythmQuestion() {
     options: shuffle(example.options),
     explanation: example.explanation,
     image: null,
-    notation: { abc: example.abc, alt: example.answer },
+    notation: { abc: example.abc, alt: example.abc.includes('z') ? 'A rest in treble clef' : 'A note in treble clef' },
     userAnswer: null,
   };
 }
@@ -1094,7 +1101,7 @@ function makeScaleNotation(scale, direction, clef, useKeySignature) {
   const key = useKeySignature ? scale.key : 'C';
   return {
     abc: `X:1\nM:none\nL:1/4\nK:${key}\nV:1 clef=${clef}\n${notes.join(' ')}`,
-    alt: `${direction} ${scale.name} scale in ${clef} clef${useKeySignature ? ' with a key signature' : ' with accidentals on the notes'}`,
+    alt: `Scale passage in ${clef} clef${useKeySignature ? ' with a key signature' : ' with written accidentals'}`,
   };
 }
 
@@ -1176,7 +1183,7 @@ function makeScaleDegreeQuestion() {
     options: shuffle([degreeNames[degree], ...shuffle(degreeNames.filter((name) => name !== degreeNames[degree])).slice(0, 3)]),
     explanation: `Read the note as ${formatPitchName(note)} using the clef and key signature, then count scale notes from the tonic of ${keyName}: ${notes.map(formatPitchName).join(' – ')}. ${formatPitchName(note)} is degree ${degree + 1}, the ${degreeNames[degree].toLowerCase()}. A common mistake is counting from the note shown instead of from the tonic.`,
     image: null,
-    notation: { abc: `X:1\nM:none\nL:1/4\nK:${key}\nV:1 clef=${clef}\n${noteToAbc(scaleNoteWithAccidental(note, true, notes.filter((scaleNote) => scaleNote.length > 1).map((scaleNote) => scaleNote[0])), octave)}4`, alt: `${formatPitchName(note)} in ${keyName}` },
+    notation: { abc: `X:1\nM:none\nL:1/4\nK:${key}\nV:1 clef=${clef}\n${noteToAbc(scaleNoteWithAccidental(note, true, notes.filter((scaleNote) => scaleNote.length > 1).map((scaleNote) => scaleNote[0])), octave)}4`, alt: `Single note in ${clef} clef with the key signature of ${keyName}` },
     userAnswer: null,
   };
 }
@@ -1195,7 +1202,7 @@ function makeChromaticScaleQuestion() {
     options: shuffle(['Chromatic scale', 'C major scale', 'C harmonic minor scale', 'C melodic minor scale']),
     explanation: 'Read from the first C to the next C: each of the 12 steps moves by one semitone and uses each pitch in order. A common mistake is skipping a natural half-step between E–F or B–C; these still occupy separate steps in the chromatic scale.',
     image: null,
-    notation: { abc: `X:1\nM:none\nL:1/8\nK:C\nV:1 clef=treble\n${notationNotes.join(' ')}`, alt: 'Ascending chromatic scale' },
+    notation: { abc: `X:1\nM:none\nL:1/8\nK:C\nV:1 clef=treble\n${notationNotes.join(' ')}`, alt: 'A sequence of notes spanning one octave' },
     userAnswer: null,
   };
 }

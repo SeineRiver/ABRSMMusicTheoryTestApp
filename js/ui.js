@@ -1,6 +1,6 @@
-import { testStats, categoryPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.4.1';
-import { categoryLabel, formatHistoryAnswer, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js';
-import { APP_VERSION } from './config.js?v=2.4.1';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.5.0';
+import { categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js?v=2.5.0';
+import { APP_VERSION } from './config.js?v=2.5.0';
 import { state } from './state.js';
 import {
   CURRICULUM,
@@ -16,7 +16,7 @@ import {
   formatRestAnswers,
   formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js?v=2.4.1';
+} from './quiz-engine.js?v=2.5.0';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -34,7 +34,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js';
+} from './history.js?v=2.5.0';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -233,6 +233,8 @@ function renderQuestion() {
   $('practice-result-title').textContent = '';
   $('practice-result-title').className = '';
   $('practice-correct-answer').textContent = '';
+  $('practice-wrong-feedback').classList.add('hidden');
+  $('practice-wrong-feedback-text').textContent = '';
   $('practice-explanation-text').textContent = '';
   const requiresSubmitButton = ['key-signature', 'rest-identification', 'tonic-triad'].includes(item.answerType);
   $('next-button').classList.toggle('hidden', !requiresSubmitButton);
@@ -462,10 +464,14 @@ function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, 
       });
       const showCursorPreview = (event, zone, pitch) => {
         const matrix = svg.getScreenCTM();
-        if (!matrix || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
-        const hoveredNoteIndex = zone === 'notes' ? noteheads.findIndex((head) =>
-          Math.abs(event.clientX - head.x) <= Math.max(12, head.width)
-          && Math.abs(event.clientY - head.y) <= Math.max(10, head.height)
+        const targetRect = event.currentTarget?.getBoundingClientRect?.();
+        const hasPointerPosition = event.type !== 'focus' && Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+        if (!matrix || !targetRect) return;
+        const clientX = hasPointerPosition ? event.clientX : targetRect.left + (targetRect.width * 0.75);
+        const clientY = hasPointerPosition ? event.clientY : targetRect.top + (targetRect.height / 2);
+        const hoveredNoteIndex = zone === 'notes' && hasPointerPosition ? noteheads.findIndex((head) =>
+          Math.abs(clientX - head.x) <= Math.max(12, head.width)
+          && Math.abs(clientY - head.y) <= Math.max(10, head.height)
         ) : -1;
         if (hoveredNoteIndex >= 0) {
           cursorPreview.replaceChildren();
@@ -484,8 +490,8 @@ function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, 
           return;
         }
         const point = svg.createSVGPoint();
-        point.x = event.clientX;
-        point.y = event.clientY;
+        point.x = clientX;
+        point.y = clientY;
         const local = point.matrixTransform(matrix.inverse());
         const isSignature = zone === 'signature';
         const sourcePitches = isSignature ? signaturePitches : pitches;
@@ -561,11 +567,12 @@ function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, 
           return;
         }
         if (zone === 'notes') {
-          const selectedHead = noteheads.findIndex((head) =>
-            Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+          const keyboardActivation = event.type === 'keydown' || event.detail === 0;
+          const selectedHead = keyboardActivation
+            ? selections.findIndex((selection) => selection.letter === pointerPitch.letter && selection.octave === pointerPitch.octave)
+            : noteheads.findIndex((head) => Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
               && Math.abs(event.clientX - head.x) <= Math.max(12, head.width)
-              && Math.abs(event.clientY - head.y) <= Math.max(10, head.height)
-          );
+              && Math.abs(event.clientY - head.y) <= Math.max(10, head.height));
           if (selectedHead >= 0) {
             onStaffClick({ type: 'select-note', index: selectedHead });
             return;
@@ -590,14 +597,27 @@ function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, 
           target.setAttribute('pointer-events', 'all');
           target.setAttribute('role', 'button');
           target.setAttribute('tabindex', '0');
+          target.dataset.pitch = `${pitch.letter}${pitch.octave}`;
+          target.dataset.zone = zone;
+          const existingNoteIndex = zone === 'notes'
+            ? selections.findIndex((selection) => selection.letter === pitch.letter && selection.octave === pitch.octave)
+            : -1;
+          const hasSignatureNote = zone === 'signature' && signatureNotes.includes(pitch.letter);
           target.setAttribute('aria-label', zone === 'signature'
-            ? `Add ${pitch.letter}${accidental === 'sharp' ? ' sharp' : ' flat'} to the key signature`
-            : `Add ${pitch.letter}${pitch.octave} to the triad`);
+            ? `${hasSignatureNote ? 'Remove' : 'Add'} ${pitch.letter}${accidental === 'sharp' ? ' sharp' : ' flat'} ${hasSignatureNote ? 'from' : 'to'} the key signature`
+            : existingNoteIndex >= 0
+              ? `Select note ${formatPitchName(`${pitch.letter}${selections[existingNoteIndex].accidental || ''}`)} ${existingNoteIndex + 1}`
+              : `Add ${pitch.letter}${pitch.octave} to the triad`);
           const activate = (event) => handlePitch(event, zone, pitch);
           target.addEventListener('click', activate);
           target.addEventListener('pointerenter', (event) => showCursorPreview(event, zone, pitch));
           target.addEventListener('pointermove', (event) => showCursorPreview(event, zone, pitch));
+          target.addEventListener('focus', (event) => showCursorPreview(event, zone, pitch));
           target.addEventListener('pointerleave', () => {
+            cursorPreview.replaceChildren();
+            onStaffHover(null);
+          });
+          target.addEventListener('blur', () => {
             cursorPreview.replaceChildren();
             onStaffHover(null);
           });
@@ -755,6 +775,7 @@ function renderStatsView() {
   }
   summarySection?.classList.remove('hidden');
   historyHeading?.classList.remove('hidden');
+  const questionTypeGroups = questionFormPerformance(practiceHistory, sessions);
   categoryPerformance(sessions).forEach((group) => {
     const card = document.createElement('article');
     card.className = 'stats-category-card';
@@ -778,7 +799,27 @@ function renderStatsView() {
     weightedMetric.append(weightedLabel, weightedValue);
     metrics.append(totalMetric, weightedMetric);
 
-    card.append(title, metrics);
+    const typeSection = document.createElement('section');
+    typeSection.className = 'stats-type-breakdown';
+    typeSection.setAttribute('aria-label', `${categoryLabel(group.category)} by question type`);
+    const typeHeading = document.createElement('h5');
+    typeHeading.textContent = 'By question type';
+    const typeList = document.createElement('div');
+    typeList.className = 'stats-type-list';
+    questionTypeGroups.filter((type) => type.category === group.category)
+      .sort((left, right) => (left.score ?? 1) - (right.score ?? 1) || right.total - left.total)
+      .forEach((type) => {
+        const row = document.createElement('div');
+        row.className = 'stats-type-row';
+        const label = document.createElement('span');
+        label.textContent = type.label;
+        const value = document.createElement('strong');
+        value.textContent = `${type.correct}/${type.total} · ${Math.round((type.score || 0) * 100)}%`;
+        row.append(label, value);
+        typeList.appendChild(row);
+      });
+    typeSection.append(typeHeading, typeList);
+    card.append(title, metrics, typeSection);
     summary?.appendChild(card);
   });
   const tableWrap = document.createElement('div');
@@ -937,6 +978,32 @@ function renderTonicTriadAnswers(item) {
     : 'Click a staff line, space, or position on either of the two ledger lines above or below to add a note. Enter the root, third, and fifth in order. Click a note to select it, then choose an accidental.';
   const noteTools = document.createElement('div');
   noteTools.className = 'triad-note-tools';
+  const pitchEntry = document.createElement('div');
+  pitchEntry.className = 'triad-pitch-entry';
+  const pitchEntryLabel = document.createElement('label');
+  pitchEntryLabel.className = 'triad-pitch-entry-label';
+  pitchEntryLabel.textContent = 'Add a note by pitch';
+  const pitchSelect = document.createElement('select');
+  pitchSelect.className = 'triad-pitch-select';
+  pitchSelect.setAttribute('aria-describedby', 'triad-note-status');
+  const pitchPlaceholder = document.createElement('option');
+  pitchPlaceholder.value = '';
+  pitchPlaceholder.textContent = 'Choose a pitch';
+  pitchSelect.appendChild(pitchPlaceholder);
+  (TRIAD_STAFF_PITCHES[item.triad?.clef || 'treble'] || TRIAD_STAFF_PITCHES.treble)
+    .slice().reverse().forEach((pitch) => {
+      const option = document.createElement('option');
+      option.value = `${pitch.letter}:${pitch.octave}`;
+      option.textContent = `${pitch.letter}${pitch.octave}`;
+      pitchSelect.appendChild(option);
+    });
+  pitchEntryLabel.appendChild(pitchSelect);
+  const addPitchButton = document.createElement('button');
+  addPitchButton.type = 'button';
+  addPitchButton.className = 'triad-add-pitch';
+  addPitchButton.textContent = 'Add note';
+  addPitchButton.disabled = true;
+  pitchEntry.append(pitchEntryLabel, addPitchButton);
   const accidentals = document.createElement('div');
   accidentals.className = 'triad-accidental-controls';
   const accidentalLabel = document.createElement('strong');
@@ -949,6 +1016,7 @@ function renderTonicTriadAnswers(item) {
   noteChipsLabel.textContent = 'Entered notes · root, third, fifth in order';
   const noteStatus = document.createElement('p');
   noteStatus.className = 'triad-note-status';
+  noteStatus.id = 'triad-note-status';
   noteStatus.setAttribute('aria-live', 'polite');
   const removeNote = document.createElement('button');
   removeNote.type = 'button';
@@ -1064,6 +1132,8 @@ function renderTonicTriadAnswers(item) {
       ? (state.current === state.test.length - 1 ? 'Finish test' : 'Next question')
       : item.triadMode === 'key-signature' && !signatureReady() ? 'Build the key signature first' : `Add at least three notes`;
 
+    addPitchButton.disabled = selections.length >= 7 || !signatureReady() || !pitchSelect.value;
+
     noteChips.replaceChildren();
     selections.forEach((selection, index) => {
       const button = document.createElement('button');
@@ -1102,7 +1172,20 @@ function renderTonicTriadAnswers(item) {
       modes.appendChild(button);
     });
     signatureControls.appendChild(modes);
+    enableRadioArrowNavigation(modes, { activateOnArrow: true });
   }
+  pitchSelect.addEventListener('change', () => {
+    addPitchButton.disabled = selections.length >= 7 || !signatureReady() || !pitchSelect.value;
+  });
+  addPitchButton.addEventListener('click', () => {
+    const [letter, octaveValue] = pitchSelect.value.split(':');
+    if (!letter || selections.length >= 7 || !signatureReady()) return;
+    selections.push({ letter, octave: Number(octaveValue), accidental: '' });
+    activeNoteIndex = selections.length - 1;
+    pitchSelect.value = '';
+    update();
+    pitchSelect.focus();
+  });
   removeNote.addEventListener('click', () => {
     if (activeNoteIndex === null) return;
     selections.splice(activeNoteIndex, 1);
@@ -1110,7 +1193,7 @@ function renderTonicTriadAnswers(item) {
     update();
   });
   noteTools.append(noteChipsLabel, noteChips, accidentalLabel, accidentals, removeNote);
-  builder.append(signatureControls, zoneLabels, preview, instructions, noteStatus, noteTools);
+  builder.append(signatureControls, zoneLabels, preview, instructions, pitchEntry, noteStatus, noteTools);
   answers.appendChild(builder);
   update();
 }
@@ -1176,6 +1259,7 @@ function renderKeySignatureAnswers() {
     });
     modes.appendChild(button);
   });
+  enableRadioArrowNavigation(modes, { activateOnArrow: true });
   builder.append(preview, modes, notes);
   answers.appendChild(builder);
   update();
@@ -1235,6 +1319,24 @@ function chooseAnswer(button, answer) {
   submitAnswer();
 }
 
+function enableRadioArrowNavigation(group, { activateOnArrow = false } = {}) {
+  if (group.dataset.arrowNavigation === 'true') return;
+  group.dataset.arrowNavigation = 'true';
+  group.addEventListener('keydown', (event) => {
+    if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const radio = event.target.closest('[role="radio"]');
+    if (!radio || radio.closest('[role="radiogroup"]') !== group) return;
+    const radios = [...group.querySelectorAll('[role="radio"]')].filter((candidate) => !candidate.disabled);
+    if (!radios.length) return;
+    const current = radios.indexOf(radio);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? radios.length - 1
+      : (current + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1) + radios.length) % radios.length;
+    event.preventDefault();
+    radios[next].focus();
+    if (activateOnArrow) radios[next].click();
+  });
+}
+
 function flashAnswerResult(correct, onComplete) {
   const card = document.querySelector('.question-card');
   if (!card) {
@@ -1256,6 +1358,9 @@ function showPracticeExplanation(item, correct, timedOut) {
   title.textContent = timedOut ? "Time's up" : correct ? 'Correct!' : 'Not quite';
   title.className = correct ? 'practice-result-good' : 'practice-result-bad';
   $('practice-correct-answer').textContent = formatHistoryAnswer(item, item.correct);
+  const wrongFeedback = $('practice-wrong-feedback');
+  wrongFeedback.classList.toggle('hidden', correct);
+  $('practice-wrong-feedback-text').textContent = correct ? '' : buildWrongAnswerExplanation(item, timedOut ? null : state.selected);
   $('practice-explanation-text').textContent = item.explanation || '';
   $('practice-next-button').textContent = state.current === state.test.length - 1 ? 'See results' : 'Next question';
   const explanationPanel = $('practice-explanation');
@@ -1335,6 +1440,12 @@ function renderResults() {
     const userAnswer = item.answerType === 'key-signature' ? formatKeySignatureAnswer(item.userAnswer) : item.answerType === 'rest-identification' ? formatRestAnswers(item.userAnswer) : item.answerType === 'tonic-triad' ? formatTonicTriadAnswer(item.userAnswer) : item.userAnswer;
     const correctAnswer = item.answerType === 'key-signature' ? formatKeySignatureAnswer(item.correct) : item.answerType === 'rest-identification' ? formatRestAnswers(item.correct) : item.answerType === 'tonic-triad' ? formatTonicTriadAnswer(item.correct) : item.correct;
     card.innerHTML = `<h3>${label} · ${item.question}</h3>${item.notation ? '<div class="review-notation" role="img"></div>' : item.image ? `<img class="review-image" src="${item.image}" alt="Musical notation for the question" />` : ''}<p><strong>Your answer:</strong> ${userAnswer || 'No answer'}</p><p><strong>Correct answer:</strong> ${correctAnswer}</p><p class="review-explanation"><strong>Explanation:</strong> ${item.explanation}</p>`;
+    const wrongReason = document.createElement('p');
+    wrongReason.className = 'review-wrong-explanation';
+    const wrongLabel = document.createElement('strong');
+    wrongLabel.textContent = item.userAnswer === null || item.userAnswer === undefined ? 'Review:' : 'Why that answer was wrong:';
+    wrongReason.append(wrongLabel, document.createTextNode(` ${buildWrongAnswerExplanation(item, item.userAnswer)}`));
+    card.appendChild(wrongReason);
     if (item.notation) renderNotation(card.querySelector('.review-notation'), item.notation, 250);
     review.appendChild(card);
   });
@@ -1348,6 +1459,7 @@ function initializeQuizApp() {
   });
   if (appInitialized || !$('test-screen')) return;
   appInitialized = true;
+  enableRadioArrowNavigation($('answers'));
   Object.assign(state, loadPreferences());
   configureAuthUI({ renderAuthState, setAuthMessage });
   initializeHistorySync();

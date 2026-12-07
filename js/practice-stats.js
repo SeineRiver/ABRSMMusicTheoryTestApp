@@ -1,6 +1,31 @@
-import { recordTimestamp } from './history.js';
+import { recordTimestamp } from './history.js?v=2.5.0';
 
 const RECENCY_WEIGHTS = [25, 15, 10, 9.5, 8.5, 7.5, 7, 6.5, 6, 5];
+const QUESTION_FORM_LABELS = {
+  'term-definition': 'Term definitions',
+  'notation-sign': 'Notation signs',
+  'named-interval': 'Build a named interval',
+  'interval-identification': 'Identify an interval',
+  'compound-interval-identification': 'Identify a compound interval',
+  'note-naming': 'Name a note',
+  'enharmonic-equivalence': 'Enharmonic equivalents',
+  'instrument-transposition': 'Instrument transposition',
+  'clef-transposition': 'Clef transposition',
+  'triad-builder': 'Build a triad',
+  'triad-inversion': 'Identify triad inversion',
+  'cadence-identification': 'Identify a cadence',
+  'cadence-chord-choice': 'Choose a cadence chord',
+  'time-signature-identification': 'Identify a time signature',
+  'time-signature-classification': 'Classify a time signature',
+  'rhythm-value': 'Note and rest values',
+  'rhythm-grouping': 'Rhythm grouping',
+  'irregular-division': 'Irregular divisions',
+  'missing-rest': 'Complete missing rests',
+  'key-signature-builder': 'Build a key signature',
+  'scale-identification': 'Identify a scale',
+  'scale-degree': 'Scale degrees',
+  'chromatic-scale': 'Chromatic scales',
+};
 
 function sessionAttempts(history, sessionId) {
   return history.attempts.filter((attempt) => attempt.sessionId === sessionId)
@@ -60,6 +85,49 @@ function categoryPerformance(sessions) {
   });
 }
 
+function questionFormLabel(form) {
+  return QUESTION_FORM_LABELS[form] || String(form || 'Other')
+    .split('-').map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
+}
+
+function questionFormPerformance(history, sessions = testStats(history)) {
+  const groups = new Map();
+  sessions.forEach((session) => {
+    const attempts = sessionAttempts(history, session.id);
+    const counts = session.questionFormCounts && typeof session.questionFormCounts === 'object'
+      ? session.questionFormCounts
+      : null;
+    const attemptsByForm = new Map();
+    attempts.forEach((attempt) => {
+      const form = attempt.questionForm || 'other';
+      if (!attemptsByForm.has(form)) attemptsByForm.set(form, []);
+      attemptsByForm.get(form).push(attempt);
+    });
+    const forms = new Set([...Object.keys(counts || {}), ...attemptsByForm.keys()]);
+    forms.forEach((form) => {
+      const formAttempts = attemptsByForm.get(form) || [];
+      const answered = formAttempts.length;
+      const hasFormCount = Boolean(counts && Object.prototype.hasOwnProperty.call(counts, form));
+      const total = Math.max(answered, hasFormCount ? Number(counts[form]) || 0 : 0);
+      if (!total) return;
+      const key = `${session.category || 'other'}::${form}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { category: session.category || 'other', form, label: questionFormLabel(form), correct: 0, total: 0, answered: 0, testCount: 0, includesUnanswered: true };
+        groups.set(key, group);
+      }
+      group.correct += formAttempts.filter((attempt) => attempt.wasCorrect).length;
+      group.total += total;
+      group.answered += answered;
+      group.testCount += 1;
+      group.includesUnanswered &&= hasFormCount;
+    });
+  });
+  return [...groups.values()]
+    .map((group) => ({ ...group, score: group.total ? group.correct / group.total : null }))
+    .sort((left, right) => left.category.localeCompare(right.category) || left.label.localeCompare(right.label));
+}
+
 function testQuestionsHref(sessionId) {
   return `question-bank.html?${new URLSearchParams({ session: sessionId })}`;
 }
@@ -70,4 +138,4 @@ function formatTestDate(value) {
     : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
-export { sessionAttempts, testStats, categoryPerformance, testQuestionsHref, formatTestDate };
+export { sessionAttempts, testStats, categoryPerformance, questionFormLabel, questionFormPerformance, testQuestionsHref, formatTestDate };

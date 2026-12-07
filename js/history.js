@@ -264,7 +264,7 @@ function serializeHistoryValue(value) {
 
 function questionSnapshotForHistory(question) {
   const snapshot = {};
-  ['questionId', 'skillId', 'category', 'questionForm', 'answerType', 'grade', 'question', 'image', 'notation', 'timeSignaturePrompt', 'triadMode', 'triadFunction', 'restCount', 'options', 'explanation'].forEach((key) => {
+  ['questionId', 'skillId', 'category', 'questionForm', 'answerType', 'grade', 'question', 'image', 'notation', 'timeSignaturePrompt', 'triadMode', 'triadFunction', 'restCount', 'options', 'optionShifts', 'sourceClef', 'targetClef', 'transpositionShift', 'transpositionDirection', 'explanation'].forEach((key) => {
     if (question[key] !== undefined) snapshot[key] = question[key];
   });
   return snapshot;
@@ -290,6 +290,11 @@ function startPracticeSession(questionCount) {
     maximumGrade: state.grade,
     requestedQuestionCount: questionCount,
     questionCount: state.test.length,
+    questionFormCounts: state.test.reduce((counts, question) => {
+      const form = question.questionForm || question.answerType || 'other';
+      counts[form] = (counts[form] || 0) + 1;
+      return counts;
+    }, {}),
     timedMode: state.timerEnabled,
     startedAt,
     completedAt: null,

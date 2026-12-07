@@ -29,6 +29,61 @@ function formatHistoryAnswer(item, value) {
   return String(value);
 }
 
+function buildWrongAnswerExplanation(item, selectedValue) {
+  if (selectedValue === null || selectedValue === undefined || selectedValue === '') {
+    return 'No answer was submitted. Use the key clue in the question and compare it with the explanation before trying this skill again.';
+  }
+  const selected = formatHistoryAnswer(item, selectedValue);
+  const correct = formatHistoryAnswer(item, item?.correct);
+  switch (item?.questionForm) {
+    case 'clef-transposition': {
+      const shift = item.optionShifts?.[String(selectedValue)];
+      const range = shift === undefined ? 'an incorrect pitch range' : shift === 0 ? 'the same octave' : `${Math.abs(shift)} octave${Math.abs(shift) === 1 ? '' : 's'} ${shift > 0 ? 'higher' : 'lower'}`;
+      return `This option places the melody in ${range}. The task asks for ${item.transpositionDirection} in ${item.targetClef || 'the target'} clef; check the clef and the register together.`;
+    }
+    case 'rhythm-grouping':
+      return `Your choice groups the notes as ${selected}; the score shows ${correct}. Other groupings can be used in this meter, but they do not match the beams or accents shown.`;
+    case 'cadence-identification': {
+      const descriptions = {
+        'Perfect cadence': 'moves from V to I',
+        'Plagal cadence': 'moves from IV to I',
+        'Imperfect cadence': 'ends on V and sounds unresolved',
+        'Interrupted cadence': 'moves from V to a substitute tonic chord, often vi',
+      };
+      return `${selected} ${descriptions[selected] ? descriptions[selected] + ';' : 'has a different chord pattern;'} the shown progression is ${correct}. ${item.explanation || ''}`.trim();
+    }
+    case 'cadence-chord-choice': {
+      const selectedFunction = String(selectedValue).split(':')[0];
+      const requiredFunction = String(item.correct).split(':')[0];
+      return `${selectedFunction} is not the chord function required here; this cadence needs ${requiredFunction}. ${item.explanation || ''}`.trim();
+    }
+    case 'interval-identification':
+    case 'compound-interval-identification':
+      return `The interval name must match both its number and quality. Count letter steps for the number, then semitones and accidentals for the quality. ${item.explanation || ''}`.trim();
+    case 'note-naming':
+      return `Start from the clef's reference line, count staff steps to the notehead, then apply the key signature. ${item.explanation || ''}`.trim();
+    case 'scale-identification':
+      return `Compare the half-step pattern and the altered scale degrees; minor forms differ in how they treat the sixth and seventh. ${item.explanation || ''}`.trim();
+    case 'scale-degree':
+      return `Count scale notes from the tonic, not from the note shown. ${item.explanation || ''}`.trim();
+    case 'time-signature-identification':
+      return `Count the beats in each bar and the value that receives one beat, then match the notation to the signature. ${item.explanation || ''}`.trim();
+    case 'time-signature-classification':
+      return `Check how each beat subdivides: two parts indicate simple time, three indicate compound time, and unequal beat groups indicate irregular time. ${item.explanation || ''}`.trim();
+    case 'rhythm-value':
+    case 'irregular-division':
+      return `Count the note or rest value, or the number of equal subdivisions shown. ${item.explanation || ''}`.trim();
+    case 'triad-builder':
+      return `Check the root, third, and fifth in order. Apply written accidentals to the correct note, or place them in the key signature when the question asks for one. ${item.explanation || ''}`.trim();
+    case 'triad-inversion':
+      return `Identify the lowest note first; the bass note tells you whether the triad is in root position, first inversion, or second inversion. ${item.explanation || ''}`.trim();
+    case 'missing-rest':
+      return `Add the written values across the bar and check that they equal the time signature. ${item.explanation || ''}`.trim();
+    default:
+      return `Your choice (${selected}) does not match the notation. ${item.explanation || `The correct answer is ${correct}.`}`.trim();
+  }
+}
+
 function historySnapshotForAttempt(attempt) {
   const snapshot = deserializeHistoryValue(attempt?.questionSnapshot);
   return snapshot && typeof snapshot === 'object' ? snapshot : {};
@@ -109,6 +164,14 @@ function appendHistoryAttempt(parent, attempt) {
   explanationLabel.textContent = 'Explanation:';
   explanation.append(explanationLabel, document.createTextNode(` ${item.explanation}`));
   card.appendChild(explanation);
+  if (!attempt.wasCorrect) {
+    const wrongReason = document.createElement('p');
+    wrongReason.className = 'review-wrong-explanation';
+    const wrongLabel = document.createElement('strong');
+    wrongLabel.textContent = attempt.timedOut ? 'Review:' : 'Why that answer was wrong:';
+    wrongReason.append(wrongLabel, document.createTextNode(` ${buildWrongAnswerExplanation(item, deserializeHistoryValue(attempt.selectedAnswer))}`));
+    card.appendChild(wrongReason);
+  }
   if (attempt.timedOut) {
     const timedOut = document.createElement('span');
     timedOut.className = 'history-tag';
@@ -118,4 +181,4 @@ function appendHistoryAttempt(parent, attempt) {
   return card;
 }
 
-export { categoryLabel, deserializeHistoryValue, formatHistoryAnswer, questionFromHistoryAttempt, appendHistoryAttempt };
+export { categoryLabel, deserializeHistoryValue, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt };

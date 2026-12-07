@@ -618,76 +618,68 @@ function renderMistakesView() {
   mistakes.forEach((attempt) => appendHistoryAttempt(list, attempt));
 }
 
-function historySkillGroups() {
-  const groups = new Map();
-  practiceHistory.attempts.forEach((attempt) => {
-    const skillId = attempt.skillId || `${attempt.category || 'music-theory'}.${attempt.questionForm || attempt.questionId || 'unknown'}`;
-    const group = groups.get(skillId) || {
-      skillId,
-      attempts: [],
-      total: 0,
-      wrong: 0,
-      correct: 0,
-      latestAttempt: null,
-    };
-    group.attempts.push(attempt);
-    group.total += 1;
-    if (attempt.wasCorrect) group.correct += 1;
-    else group.wrong += 1;
-    if (!group.latestAttempt || recordTimestamp(attempt, ['attemptedAt']) > recordTimestamp(group.latestAttempt, ['attemptedAt'])) group.latestAttempt = attempt;
-    groups.set(skillId, group);
+function recentWrongQuestionGroups() {
+  const attempts = practiceHistory.attempts
+    .slice()
+    .sort((left, right) => recordTimestamp(right, ['attemptedAt']) - recordTimestamp(left, ['attemptedAt']));
+  const categorySessions = new Map();
+  attempts.forEach((attempt) => {
+    const category = attempt.category || 'terms';
+    const sessionId = attempt.sessionId || attempt.id;
+    if (!categorySessions.has(category)) categorySessions.set(category, new Map());
+    const sessions = categorySessions.get(category);
+    if (!sessions.has(sessionId)) sessions.set(sessionId, recordTimestamp(attempt, ['attemptedAt']));
   });
-  return [...groups.values()]
-    .filter((group) => group.wrong > 0)
-    .sort((left, right) => {
-      const accuracyDifference = (left.correct / left.total) - (right.correct / right.total);
-      if (accuracyDifference !== 0) return accuracyDifference;
-      if (left.wrong !== right.wrong) return right.wrong - left.wrong;
-      return recordTimestamp(right.latestAttempt, ['attemptedAt']) - recordTimestamp(left.latestAttempt, ['attemptedAt']);
-    });
-}
 
-function humanizeQuestionForm(value) {
-  return String(value || 'skill')
-    .replace(/[-_]+/g, ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return [...categorySessions.entries()].map(([category, sessions]) => {
+    const recentSessionIds = new Set([...sessions.entries()]
+      .sort((left, right) => right[1] - left[1])
+      .slice(0, 10)
+      .map(([sessionId]) => sessionId));
+    const latestByQuestion = new Map();
+    attempts.forEach((attempt) => {
+      const sessionId = attempt.sessionId || attempt.id;
+      if ((attempt.category || 'terms') !== category || !recentSessionIds.has(sessionId)) return;
+      const questionId = attempt.questionId || attempt.id;
+      if (!latestByQuestion.has(questionId)) latestByQuestion.set(questionId, attempt);
+    });
+    const questions = [...latestByQuestion.values()]
+      .filter((attempt) => !attempt.wasCorrect)
+      .map(questionFromHistoryAttempt)
+      .filter((item) => item.question && (item.options?.length || item.answerType));
+    return { category, questions, latestAt: Math.max(...sessions.values()) };
+  })
+    .filter((group) => group.questions.length > 0)
+    .sort((left, right) => right.latestAt - left.latestAt);
 }
 
 function renderNeedsPracticeView() {
   const list = $('needs-practice-list');
   if (!list) return;
   list.replaceChildren();
-  const groups = historySkillGroups();
+  const groups = recentWrongQuestionGroups();
   if (!groups.length) {
     const empty = document.createElement('div');
     empty.className = 'history-empty';
-    empty.innerHTML = '<h3>You are on track.</h3><p>Once a skill has a missed answer, it will appear here with a focused practice option.</p>';
+    empty.innerHTML = '<h3>You are on track.</h3><p>Questions missed in your latest 10 tests will appear here, grouped by category.</p>';
     list.appendChild(empty);
     return;
   }
   groups.forEach((group) => {
-    const item = questionFromHistoryAttempt(group.latestAttempt);
     const card = document.createElement('article');
-    card.className = 'skill-card';
-    const heading = document.createElement('div');
-    heading.className = 'skill-card-heading';
+    card.className = 'practice-category-row';
     const title = document.createElement('h3');
-    title.textContent = item.category === 'terms' ? item.question.replace(/\s+means:\s*$/i, '') : humanizeQuestionForm(item.questionForm);
-    const category = document.createElement('p');
-    category.textContent = `${categoryLabel(item.category)}${item.grade ? ` · up to Grade ${item.grade}` : ''}`;
-    heading.append(title, category);
-    card.appendChild(heading);
-    const metrics = document.createElement('div');
-    metrics.className = 'skill-metrics';
-    const accuracy = Math.round((group.correct / group.total) * 100);
-    metrics.innerHTML = `<span><strong>${accuracy}%</strong> accuracy</span><span><strong>${group.wrong}</strong> missed</span><span><strong>${group.total}</strong> attempted</span>`;
-    card.appendChild(metrics);
+    title.textContent = categoryLabel(group.category);
+    const count = document.createElement('span');
+    count.className = 'practice-category-count';
+    count.textContent = `${group.questions.length} question${group.questions.length === 1 ? '' : 's'}`;
     const action = document.createElement('button');
     action.type = 'button';
-    action.className = 'secondary-button history-action';
-    action.dataset.skillId = group.skillId;
-    action.textContent = 'Practise this skill';
-    card.appendChild(action);
+    action.className = 'secondary-button practice-category-action';
+    action.dataset.category = group.category;
+    action.textContent = 'Practise';
+    action.setAttribute('aria-label', `Practise ${group.questions.length} missed ${categoryLabel(group.category)} questions`);
+    card.append(title, count, action);
     list.appendChild(card);
   });
 }
@@ -846,18 +838,9 @@ function closeHistoryView() {
   if (historyReturnScreen === 'test' && !state.locked) startQuestionTimer();
 }
 
-function createFocusedPractice(skillId) {
-  const attempts = practiceHistory.attempts
-    .filter((attempt) => (attempt.skillId || '') === skillId)
-    .sort((left, right) => recordTimestamp(right, ['attemptedAt']) - recordTimestamp(left, ['attemptedAt']));
-  const latestByQuestion = new Map();
-  attempts.forEach((attempt) => {
-    const questionId = attempt.questionId || attempt.id;
-    if (!latestByQuestion.has(questionId)) latestByQuestion.set(questionId, attempt);
-  });
-  const questions = [...latestByQuestion.values()]
-    .map(questionFromHistoryAttempt)
-    .filter((item) => item.question && (item.options?.length || item.answerType));
+function createCategoryPractice(category) {
+  const group = recentWrongQuestionGroups().find((candidate) => candidate.category === category);
+  const questions = group?.questions || [];
   if (!questions.length) return;
   if (state.sessionId && !state.sessionCompleted) completePracticeSession('abandoned');
   state.category = questions[0].category || state.category;
@@ -1335,8 +1318,8 @@ function initializeQuizApp() {
   $('mistakes-back-button')?.addEventListener('click', closeHistoryView);
   $('needs-practice-back-button')?.addEventListener('click', closeHistoryView);
   $('needs-practice-list')?.addEventListener('click', (event) => {
-    const button = event.target.closest('.history-action');
-    if (button?.dataset.skillId) createFocusedPractice(button.dataset.skillId);
+    const button = event.target.closest('.practice-category-action');
+    if (button?.dataset.category) createCategoryPractice(button.dataset.category);
   });
   $('next-button').addEventListener('click', nextQuestion);
   $('practice-next-button').addEventListener('click', continueAfterExplanation);

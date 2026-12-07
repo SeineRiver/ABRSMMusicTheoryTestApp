@@ -709,7 +709,7 @@ function makeTimeSignatureClassificationQuestion() {
     id: `time-classification-${signature.label}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'time-signatures',
     questionForm: 'time-signature-classification',
-    grade: CURRICULUM.questionFormGrades.timeSignatureClassification,
+    grade: Math.max(CURRICULUM.questionFormGrades.timeSignatureClassification, signature.grade),
     answerType: 'time-classification',
     question: 'How is this time signature classified?',
     answer: correct,
@@ -889,8 +889,19 @@ function makeKeySignatureQuestion() {
 }
 
 function scaleNoteWithAccidental(note, useKeySignature, signatureNotes) {
-  if (useKeySignature && signatureNotes.includes(note[0])) return note[0];
+  // A key signature supplies a single sharp/flat. Keep explicit notation when
+  // the scale needs a natural or a double accidental on that letter.
+  if (useKeySignature && signatureNotes.includes(note[0])
+      && (note === `${note[0]}#` || note === `${note[0]}b`)) return note[0];
   return note;
+}
+
+function raiseMinorScaleNote(note) {
+  if (note.endsWith('bb')) return `${note[0]}b`;
+  if (note.endsWith('b')) return note[0];
+  if (note.endsWith('##') || note.endsWith('x')) return note;
+  if (note.endsWith('#')) return `${note}#`;
+  return `${note}#`;
 }
 
 function makeScaleNotation(scale, direction, clef, useKeySignature) {
@@ -938,7 +949,7 @@ function makeScaleQuestion() {
         const harmonic = type === 'harmonic-minor' && index === 6;
         const melodic = type === 'melodic-minor' && index >= 5 && index <= 6;
         if (harmonic || melodic) {
-          return note.endsWith('b') ? `${note[0]}` : note.includes('#') ? note : `${note}#`;
+          return raiseMinorScaleNote(note);
         }
         return note;
       }),
@@ -984,7 +995,7 @@ function makeScaleDegreeQuestion() {
   return {
     id: `scale-degree-${key}-${degree}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'key-signatures',
-    grade: CURRICULUM.questionFormGrades.scaleDegree,
+    grade: Math.max(CURRICULUM.questionFormGrades.scaleDegree, CURRICULUM.keyGrades[keyName]),
     questionForm: 'scale-degree',
     question: `What is the technical name of this note in ${keyName}?`,
     answer: degreeNames[degree],

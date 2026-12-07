@@ -1,4 +1,4 @@
-import { testStats, testQuestionsHref, formatTestDate } from './practice-stats.js';
+import { testStats, categoryPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.3.1';
 import { categoryLabel, formatHistoryAnswer, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js';
 import { APP_VERSION } from './config.js';
 import { state } from './state.js';
@@ -16,7 +16,7 @@ import {
   formatRestAnswers,
   formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js?v=2.3.0';
+} from './quiz-engine.js?v=2.3.1';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -696,18 +696,57 @@ function renderStatsView() {
   const list = $('stats-list');
   if (!list) return;
   list.replaceChildren();
+  const summarySection = $('stats-summary-section');
+  const summary = $('stats-category-summary');
+  const historyHeading = $('stats-history-heading');
+  summary?.replaceChildren();
   const sessions = testStats(practiceHistory);
   const syncStatus = $('stats-sync-status');
   syncStatus.textContent = authState.lastSync ? `Last synced ${formatTestDate(authState.lastSync)}.`
     : authState.idToken ? 'Saved on this device. Account sync runs when connected.'
       : 'Saved on this device. Sign in to sync across devices.';
   if (!sessions.length) {
+    summarySection?.classList.add('hidden');
+    historyHeading?.classList.add('hidden');
     const empty = document.createElement('div');
     empty.className = 'history-empty';
     empty.innerHTML = '<h3>No tests recorded yet.</h3><p>Answer questions in a test to start building your stats.</p>';
     list.appendChild(empty);
     return;
   }
+  summarySection?.classList.remove('hidden');
+  historyHeading?.classList.remove('hidden');
+  categoryPerformance(sessions).forEach((group) => {
+    const card = document.createElement('article');
+    card.className = 'stats-category-card';
+    const title = document.createElement('h4');
+    title.textContent = categoryLabel(group.category);
+    const metrics = document.createElement('div');
+    metrics.className = 'stats-category-metrics';
+
+    const totalMetric = document.createElement('div');
+    const totalLabel = document.createElement('span');
+    totalLabel.textContent = 'Correct answers';
+    const totalValue = document.createElement('strong');
+    totalValue.textContent = `${group.correct} / ${group.answered}`;
+    totalMetric.append(totalLabel, totalValue);
+
+    const weightedMetric = document.createElement('div');
+    const weightedLabel = document.createElement('span');
+    weightedLabel.textContent = 'Recent-weighted score';
+    const weightedValue = document.createElement('strong');
+    weightedValue.textContent = group.weightedScore === null ? '—' : `${Math.round(group.weightedScore)}%`;
+    weightedMetric.append(weightedLabel, weightedValue);
+    metrics.append(totalMetric, weightedMetric);
+
+    const detail = document.createElement('p');
+    detail.className = 'stats-category-detail';
+    detail.textContent = group.recentTestCount
+      ? `Based on the latest ${group.recentTestCount} completed test${group.recentTestCount === 1 ? '' : 's'}${group.completedTestCount > group.recentTestCount ? ` of ${group.completedTestCount}` : ''}.`
+      : 'Complete a test to start your recent-weighted score.';
+    card.append(title, metrics, detail);
+    summary?.appendChild(card);
+  });
   sessions.forEach((session) => {
     const card = document.createElement('article');
     card.className = 'stats-card';

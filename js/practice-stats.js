@@ -1,5 +1,7 @@
 import { recordTimestamp } from './history.js';
 
+const RECENCY_WEIGHTS = [25, 15, 10, 9.5, 8.5, 7.5, 7, 6.5, 6, 5];
+
 function sessionAttempts(history, sessionId) {
   return history.attempts.filter((attempt) => attempt.sessionId === sessionId)
     .sort((a, b) => recordTimestamp(a, ['attemptedAt']) - recordTimestamp(b, ['attemptedAt']));
@@ -26,6 +28,34 @@ function testStats(history) {
     .sort((a, b) => recordTimestamp(b, ['startedAt']) - recordTimestamp(a, ['startedAt']));
 }
 
+function categoryPerformance(sessions) {
+  const groups = new Map();
+  sessions.forEach((session) => {
+    if (!session.answered) return;
+    let group = groups.get(session.category);
+    if (!group) {
+      group = { category: session.category, correct: 0, answered: 0, completedTests: [] };
+      groups.set(session.category, group);
+    }
+    group.correct += session.correct;
+    group.answered += session.answered;
+    if (session.status === 'completed') group.completedTests.push(session);
+  });
+
+  return [...groups.values()].map((group) => {
+    const recentTests = group.completedTests
+      .slice()
+      .sort((a, b) => recordTimestamp(b, ['startedAt']) - recordTimestamp(a, ['startedAt']))
+      .slice(0, RECENCY_WEIGHTS.length);
+    const weights = RECENCY_WEIGHTS.slice(0, recentTests.length);
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    const weightedScore = totalWeight
+      ? recentTests.reduce((sum, session, index) => sum + ((session.correct / session.answered) * weights[index]), 0) / totalWeight
+      : null;
+    return { ...group, completedTestCount: group.completedTests.length, recentTestCount: recentTests.length, weightedScore };
+  });
+}
+
 function testQuestionsHref(sessionId) {
   return `question-bank.html?${new URLSearchParams({ session: sessionId })}`;
 }
@@ -36,4 +66,4 @@ function formatTestDate(value) {
     : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
-export { sessionAttempts, testStats, testQuestionsHref, formatTestDate };
+export { sessionAttempts, testStats, categoryPerformance, testQuestionsHref, formatTestDate };

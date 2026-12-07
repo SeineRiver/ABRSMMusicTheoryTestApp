@@ -14,14 +14,18 @@ function testStats(history) {
     const completeDetails = attempts.length === answered;
     const correct = completeDetails ? attempts.filter((attempt) => attempt.wasCorrect).length
       : Number(session.correctCount ?? session.score) || 0;
-    const wrong = completeDetails ? attempts.filter((attempt) => !attempt.wasCorrect).length
+    const recordedWrong = completeDetails ? attempts.filter((attempt) => !attempt.wasCorrect).length
       : Number(session.wrongCount) || 0;
+    const total = Math.max(Number(session.questionCount) || 0, answered);
+    const wrong = Math.max(recordedWrong, total - correct);
     return {
       ...session,
       answered,
       correct,
       wrong,
-      total: Math.max(Number(session.questionCount) || 0, answered),
+      recordedWrong,
+      unanswered: Math.max(0, total - answered),
+      total,
       mistakes: attempts.filter((attempt) => !attempt.wasCorrect),
     };
   }).filter((session) => session.answered > 0)
@@ -34,25 +38,25 @@ function categoryPerformance(sessions) {
     if (!session.answered) return;
     let group = groups.get(session.category);
     if (!group) {
-      group = { category: session.category, correct: 0, answered: 0, completedTests: [] };
+      group = { category: session.category, correct: 0, total: 0, tests: [] };
       groups.set(session.category, group);
     }
     group.correct += session.correct;
-    group.answered += session.answered;
-    if (session.status === 'completed') group.completedTests.push(session);
+    group.total += session.total;
+    group.tests.push(session);
   });
 
   return [...groups.values()].map((group) => {
-    const recentTests = group.completedTests
+    const recentTests = group.tests
       .slice()
       .sort((a, b) => recordTimestamp(b, ['startedAt']) - recordTimestamp(a, ['startedAt']))
       .slice(0, RECENCY_WEIGHTS.length);
     const weights = RECENCY_WEIGHTS.slice(0, recentTests.length);
     const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
     const weightedScore = totalWeight
-      ? recentTests.reduce((sum, session, index) => sum + ((session.correct / session.answered) * weights[index]), 0) / totalWeight
+      ? recentTests.reduce((sum, session, index) => sum + ((session.correct / session.total) * weights[index]), 0) / totalWeight
       : null;
-    return { ...group, completedTestCount: group.completedTests.length, recentTestCount: recentTests.length, weightedScore };
+    return { ...group, testCount: group.tests.length, recentTestCount: recentTests.length, weightedScore };
   });
 }
 

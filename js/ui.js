@@ -1,4 +1,4 @@
-import { testStats, categoryPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.3.1';
+import { testStats, categoryPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.3.2';
 import { categoryLabel, formatHistoryAnswer, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js';
 import { APP_VERSION } from './config.js';
 import { state } from './state.js';
@@ -16,7 +16,7 @@ import {
   formatRestAnswers,
   formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js?v=2.3.1';
+} from './quiz-engine.js?v=2.3.2';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -728,61 +728,87 @@ function renderStatsView() {
     const totalLabel = document.createElement('span');
     totalLabel.textContent = 'Correct answers';
     const totalValue = document.createElement('strong');
-    totalValue.textContent = `${group.correct} / ${group.answered}`;
+    totalValue.textContent = `${group.correct} / ${group.total}`;
     totalMetric.append(totalLabel, totalValue);
 
     const weightedMetric = document.createElement('div');
     const weightedLabel = document.createElement('span');
-    weightedLabel.textContent = 'Recent-weighted score';
+    weightedLabel.textContent = 'Score';
     const weightedValue = document.createElement('strong');
-    weightedValue.textContent = group.weightedScore === null ? '—' : `${Math.round(group.weightedScore)}%`;
+    weightedValue.textContent = group.weightedScore === null ? '—' : `${Math.round(group.weightedScore * 100)}%`;
     weightedMetric.append(weightedLabel, weightedValue);
     metrics.append(totalMetric, weightedMetric);
 
-    const detail = document.createElement('p');
-    detail.className = 'stats-category-detail';
-    detail.textContent = group.recentTestCount
-      ? `Based on the latest ${group.recentTestCount} completed test${group.recentTestCount === 1 ? '' : 's'}${group.completedTestCount > group.recentTestCount ? ` of ${group.completedTestCount}` : ''}.`
-      : 'Complete a test to start your recent-weighted score.';
-    card.append(title, metrics, detail);
+    card.append(title, metrics);
     summary?.appendChild(card);
   });
+  const tableWrap = document.createElement('div');
+  tableWrap.className = 'stats-table-wrap';
+  const table = document.createElement('table');
+  table.className = 'stats-table';
+  table.setAttribute('aria-label', 'Past test scores');
+  const header = document.createElement('thead');
+  const headerRow = document.createElement('tr');
+  ['Category', 'Date and time', 'Progress', 'Score', 'Review'].forEach((label) => {
+    const cell = document.createElement('th');
+    cell.scope = 'col';
+    cell.textContent = label;
+    headerRow.appendChild(cell);
+  });
+  header.appendChild(headerRow);
+  const body = document.createElement('tbody');
   sessions.forEach((session) => {
-    const card = document.createElement('article');
-    card.className = 'stats-card';
-    const info = document.createElement('div');
-    info.className = 'stats-test-info';
-    const category = document.createElement('h3');
-    category.textContent = categoryLabel(session.category);
+    const row = document.createElement('tr');
+    const categoryCell = document.createElement('th');
+    categoryCell.scope = 'row';
+    categoryCell.className = 'stats-table-category';
+    categoryCell.textContent = categoryLabel(session.category);
+
+    const dateCell = document.createElement('td');
+    dateCell.className = 'stats-table-date';
     const date = document.createElement('time');
     date.textContent = formatTestDate(session.startedAt);
     if (recordTimestamp(session, ['startedAt'])) date.dateTime = session.startedAt;
-    const details = document.createElement('p');
+    dateCell.appendChild(date);
+
+    const progressCell = document.createElement('td');
+    progressCell.className = 'stats-table-progress';
     const status = session.status === 'completed' ? 'Completed'
       : session.id === state.sessionId && !state.sessionCompleted ? 'In progress' : 'Incomplete';
-    details.textContent = `${status} · ${session.answered} of ${session.total} answered${session.maximumGrade ? ` · through Grade ${session.maximumGrade}` : ''}`;
-    info.append(category, date, details);
-    const result = document.createElement('div');
-    result.className = 'stats-test-result';
+    progressCell.textContent = `${status} · ${session.answered}/${session.total}${session.maximumGrade ? ` · Grade ${session.maximumGrade}` : ''}`;
+
+    const scoreCell = document.createElement('td');
+    scoreCell.className = 'stats-table-score';
     const score = document.createElement('strong');
-    const denominator = session.status === 'completed' ? session.total : session.answered;
-    score.textContent = `${session.correct} / ${denominator} correct`;
-    result.appendChild(score);
-    if (session.wrong > 0) {
+    score.textContent = `${session.correct} / ${session.total}`;
+    scoreCell.appendChild(score);
+
+    const reviewCell = document.createElement('td');
+    reviewCell.className = 'stats-table-review';
+    if (session.mistakes.length > 0) {
       const link = document.createElement('a');
       link.className = 'text-link';
       link.href = testQuestionsHref(session.id);
-      link.textContent = `Review ${session.wrong} missed question${session.wrong === 1 ? '' : 's'}`;
-      result.appendChild(link);
+      link.textContent = `Review ${session.mistakes.length} wrong`;
+      reviewCell.appendChild(link);
+    } else if (session.unanswered > 0) {
+      const unanswered = document.createElement('span');
+      unanswered.className = 'stats-table-progress';
+      unanswered.textContent = `${session.unanswered} unanswered`;
+      reviewCell.appendChild(unanswered);
     } else {
       const perfect = document.createElement('span');
       perfect.className = 'stats-no-mistakes';
-      perfect.textContent = session.status === 'completed' ? 'No mistakes' : 'No mistakes so far';
-      result.appendChild(perfect);
+      perfect.textContent = session.status === 'completed' ? 'No mistakes' : 'No mistakes yet';
+      reviewCell.appendChild(perfect);
     }
-    card.append(info, result);
-    list.appendChild(card);
+
+    row.append(categoryCell, dateCell, progressCell, scoreCell, reviewCell);
+    body.appendChild(row);
   });
+  table.append(header, body);
+  tableWrap.appendChild(table);
+  list.appendChild(tableWrap);
 }
 
 function renderActiveHistoryView() {

@@ -140,3 +140,26 @@ test('clef transposition feedback names the actual shuffled correct option', () 
     });
   }
 });
+
+test('generated multiple-choice distractors carry a reason tied to the chosen option', () => {
+  const categories = [
+    [engine.createTermsTest, 5],
+    [engine.createIntervalsTest, 5],
+    [engine.createPitchesTest, 5],
+    [engine.createTonicTriadsTest, 5],
+    [engine.createTimeSignaturesTest, 5],
+    [engine.createKeySignaturesTest, 5],
+  ];
+  for (const [generate, grade] of categories) {
+    const questions = withSeed(90210 + grade + generate.name.length, () => generate(80, grade));
+    questions.filter((question) => question.options?.length > 0).forEach((question) => {
+      question.options.filter((option) => option !== question.correct).forEach((option) => {
+        const reason = question.optionExplanations?.[String(option)];
+        const hasStructuredReason = question.questionForm === 'clef-transposition' && question.optionShifts?.[String(option)] !== undefined;
+        assert.ok(reason || hasStructuredReason,
+          `${question.category}/${question.questionForm} is missing feedback for ${String(option)}`);
+        if (reason) assert.ok(reason.length > 24, `${question.questionForm} feedback is too short for ${String(option)}`);
+      });
+    });
+  }
+});

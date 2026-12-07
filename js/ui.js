@@ -1,6 +1,7 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.5.0';
-import { categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js?v=2.5.0';
-import { APP_VERSION } from './config.js?v=2.5.0';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.6.0';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.6.0';
+import { categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js?v=2.6.0';
+import { APP_VERSION } from './config.js?v=2.6.0';
 import { state } from './state.js';
 import {
   CURRICULUM,
@@ -16,7 +17,7 @@ import {
   formatRestAnswers,
   formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js?v=2.5.0';
+} from './quiz-engine.js?v=2.6.0';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -34,7 +35,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.5.0';
+} from './history.js?v=2.6.0';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -191,6 +192,8 @@ function startQuestionTimer(resumeRemaining = false) {
 function createTest(questionCount = state.questionCount, category = state.category) {
   if (state.sessionId && !state.sessionCompleted) completePracticeSession('abandoned');
   state.category = category;
+  state.practiceType = 'test';
+  state.practiceFocusSkills = [];
   state.questionCount = questionCount;
   setActiveCategory(category);
   state.test = state.category === 'intervals'
@@ -224,6 +227,16 @@ function renderQuestion() {
   $('score-label').textContent = `${state.score} correct`;
   $('progress-bar').style.width = `${(position / state.test.length) * 100}%`;
   const label = categoryLabel(item.category);
+  const adaptiveBanner = $('adaptive-session-banner');
+  const categorySelector = document.querySelector('.category-selector');
+  const isAdaptive = state.practiceType === 'adaptive';
+  categorySelector?.classList.toggle('hidden', isAdaptive);
+  if (adaptiveBanner) {
+    adaptiveBanner.classList.toggle('hidden', !isAdaptive);
+    adaptiveBanner.textContent = isAdaptive
+      ? `Adaptive practice · ${state.practiceFocusSkills.map((skill) => skill.label).join(' · ')}`
+      : '';
+  }
   $('grade-badge').textContent = item.grade ? `Grade ${item.grade} · ${label}` : label;
   $('question-number').textContent = String(position).padStart(2, '0');
   $('question-text').textContent = item.question;
@@ -686,35 +699,18 @@ function renderMistakesView() {
 }
 
 function recentWrongQuestionGroups() {
-  const attempts = practiceHistory.attempts
-    .slice()
-    .sort((left, right) => recordTimestamp(right, ['attemptedAt']) - recordTimestamp(left, ['attemptedAt']));
-  const categorySessions = new Map();
+  const attempts = recentMistakeAttempts(practiceHistory);
+  const categories = new Map();
   attempts.forEach((attempt) => {
     const category = attempt.category || 'terms';
-    const sessionId = attempt.sessionId || attempt.id;
-    if (!categorySessions.has(category)) categorySessions.set(category, new Map());
-    const sessions = categorySessions.get(category);
-    if (!sessions.has(sessionId)) sessions.set(sessionId, recordTimestamp(attempt, ['attemptedAt']));
+    if (!categories.has(category)) categories.set(category, []);
+    categories.get(category).push(attempt);
   });
-
-  return [...categorySessions.entries()].map(([category, sessions]) => {
-    const recentSessionIds = new Set([...sessions.entries()]
-      .sort((left, right) => right[1] - left[1])
-      .slice(0, 10)
-      .map(([sessionId]) => sessionId));
-    const latestByQuestion = new Map();
-    attempts.forEach((attempt) => {
-      const sessionId = attempt.sessionId || attempt.id;
-      if ((attempt.category || 'terms') !== category || !recentSessionIds.has(sessionId)) return;
-      const questionId = attempt.questionId || attempt.id;
-      if (!latestByQuestion.has(questionId)) latestByQuestion.set(questionId, attempt);
-    });
-    const questions = [...latestByQuestion.values()]
-      .filter((attempt) => !attempt.wasCorrect)
+  return [...categories.entries()].map(([category, categoryAttempts]) => {
+    const questions = categoryAttempts
       .map(questionFromHistoryAttempt)
       .filter((item) => item.question && (item.options?.length || item.answerType));
-    return { category, questions, latestAt: Math.max(...sessions.values()) };
+    return { category, questions, latestAt: Math.max(...categoryAttempts.map((attempt) => recordTimestamp(attempt, ['attemptedAt']))) };
   })
     .filter((group) => group.questions.length > 0)
     .sort((left, right) => right.latestAt - left.latestAt);
@@ -725,7 +721,27 @@ function renderNeedsPracticeView() {
   if (!list) return;
   list.replaceChildren();
   const groups = recentWrongQuestionGroups();
-  if (!groups.length) {
+  const rankedSkills = rankSkillPerformance(practiceHistory);
+  const weakSkills = rankedSkills.filter((skill) => skill.score < 0.999 && skill.recentWrongCount > 0).slice(0, 8);
+  if (weakSkills.length) {
+    const card = document.createElement('article');
+    card.className = 'adaptive-practice-card';
+    const heading = document.createElement('h3');
+    heading.textContent = 'Adaptive practice by skill';
+    const detail = document.createElement('p');
+    detail.textContent = `Targets up to ${weakSkills.length} recent weak skills, mixing new questions where available with missed questions for review.`;
+    const targets = document.createElement('p');
+    targets.className = 'adaptive-practice-skills';
+    targets.textContent = weakSkills.slice(0, 3).map((skill) => `${skill.label} · ${Math.round(skill.score * 100)}%`).join('  ·  ');
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'primary-button adaptive-practice-action';
+    action.dataset.adaptivePractice = 'true';
+    action.textContent = `Start adaptive practice · ${state.questionCount} questions`;
+    card.append(heading, detail, targets, action);
+    list.appendChild(card);
+  }
+  if (!groups.length && !weakSkills.length) {
     const empty = document.createElement('div');
     empty.className = 'history-empty';
     empty.innerHTML = '<h3>You are on track.</h3><p>Questions missed in your latest 10 tests will appear here, grouped by category.</p>';
@@ -776,7 +792,7 @@ function renderStatsView() {
   summarySection?.classList.remove('hidden');
   historyHeading?.classList.remove('hidden');
   const questionTypeGroups = questionFormPerformance(practiceHistory, sessions);
-  categoryPerformance(sessions).forEach((group) => {
+  categoryPerformance(sessions, practiceHistory).forEach((group) => {
     const card = document.createElement('article');
     card.className = 'stats-category-card';
     const title = document.createElement('h4');
@@ -933,8 +949,64 @@ function createCategoryPractice(category) {
   if (state.sessionId && !state.sessionCompleted) completePracticeSession('abandoned');
   state.category = questions[0].category || state.category;
   state.test = questions;
+  state.practiceType = 'mistakes';
+  state.practiceFocusSkills = [];
   setActiveCategory(state.category);
-  startPracticeSession(questions.length);
+  startPracticeSession(questions.length, { practiceType: 'mistakes' });
+  state.current = 0;
+  state.score = 0;
+  state.selected = null;
+  state.locked = false;
+  showScreen('test');
+  renderQuestion();
+}
+
+function createAdaptivePractice() {
+  const rankedSkills = rankSkillPerformance(practiceHistory)
+    .filter((skill) => skill.score < 0.999 && skill.recentWrongCount > 0)
+    .slice(0, 8);
+  if (!rankedSkills.length) return;
+  const generators = {
+    terms: createTermsTest,
+    intervals: createIntervalsTest,
+    pitches: createPitchesTest,
+    'tonic-triads': createTonicTriadsTest,
+    'time-signatures': createTimeSignaturesTest,
+    'key-signatures': createKeySignaturesTest,
+  };
+  const categories = new Set(rankedSkills.map((skill) => skill.category));
+  const generationGrade = Math.max(state.grade, ...rankedSkills.map((skill) => skill.grade || 1));
+  const generationCount = Math.max(80, state.questionCount * 16);
+  const freshQuestions = [...categories].flatMap((category) => {
+    const generator = generators[category];
+    return generator ? generator(generationCount, generationGrade) : [];
+  });
+  const attemptedQuestionIds = new Set(practiceHistory.attempts.map((attempt) => attempt.questionId).filter(Boolean));
+  const missedQuestions = recentMistakeAttempts(practiceHistory).map((attempt) => ({
+    ...questionFromHistoryAttempt(attempt),
+    questionId: attempt.questionId,
+    skillId: attempt.skillId,
+    attemptedAt: attempt.attemptedAt,
+    userAnswer: null,
+  })).filter((question) => question.question && (question.options?.length || question.answerType));
+  const questions = buildAdaptiveQuestionSet({
+    rankedSkills,
+    freshQuestions,
+    missedQuestions,
+    attemptedQuestionIds,
+    questionCount: state.questionCount,
+  });
+  if (!questions.length) return;
+  if (state.sessionId && !state.sessionCompleted) completePracticeSession('abandoned');
+  state.test = questions;
+  state.practiceType = 'adaptive';
+  const selectedSkillIds = new Set(questions.map((question) => question.skillId));
+  state.practiceFocusSkills = rankedSkills.filter((skill) => selectedSkillIds.has(skill.skillId));
+  startPracticeSession(questions.length, {
+    category: 'adaptive-practice',
+    practiceType: 'adaptive',
+    focusSkills: state.practiceFocusSkills.map((skill) => skill.skillId),
+  });
   state.current = 0;
   state.score = 0;
   state.selected = null;
@@ -1352,6 +1424,21 @@ function flashAnswerResult(correct, onComplete) {
   }, 180);
 }
 
+function showInlineWrongFeedback(item, selectedValue) {
+  if (selectedValue === null || selectedValue === undefined) return false;
+  const explanation = buildWrongAnswerExplanation(item, selectedValue);
+  const selectedOption = [...$('answers').querySelectorAll('.answer-option')]
+    .find((button) => button.dataset.answer === String(selectedValue));
+  const target = selectedOption || $('answers').querySelector('.key-signature-builder, .tonic-triad-builder, .rest-value-builder');
+  if (!target) return false;
+  const note = document.createElement('span');
+  note.className = 'answer-inline-explanation';
+  note.setAttribute('role', 'status');
+  note.textContent = explanation;
+  target.appendChild(note);
+  return true;
+}
+
 function showPracticeExplanation(item, correct, timedOut) {
   $('score-label').textContent = `${state.score} correct`;
   const title = $('practice-result-title');
@@ -1359,8 +1446,9 @@ function showPracticeExplanation(item, correct, timedOut) {
   title.className = correct ? 'practice-result-good' : 'practice-result-bad';
   $('practice-correct-answer').textContent = formatHistoryAnswer(item, item.correct);
   const wrongFeedback = $('practice-wrong-feedback');
-  wrongFeedback.classList.toggle('hidden', correct);
-  $('practice-wrong-feedback-text').textContent = correct ? '' : buildWrongAnswerExplanation(item, timedOut ? null : state.selected);
+  const inlineFeedbackShown = !correct && !timedOut && showInlineWrongFeedback(item, state.selected);
+  wrongFeedback.classList.toggle('hidden', correct || inlineFeedbackShown);
+  $('practice-wrong-feedback-text').textContent = correct || inlineFeedbackShown ? '' : buildWrongAnswerExplanation(item, null);
   $('practice-explanation-text').textContent = item.explanation || '';
   $('practice-next-button').textContent = state.current === state.test.length - 1 ? 'See results' : 'Next question';
   const explanationPanel = $('practice-explanation');
@@ -1443,7 +1531,7 @@ function renderResults() {
     const wrongReason = document.createElement('p');
     wrongReason.className = 'review-wrong-explanation';
     const wrongLabel = document.createElement('strong');
-    wrongLabel.textContent = item.userAnswer === null || item.userAnswer === undefined ? 'Review:' : 'Why that answer was wrong:';
+    wrongLabel.textContent = item.userAnswer === null || item.userAnswer === undefined ? 'Review:' : `Why “${formatHistoryAnswer(item, item.userAnswer)}” is wrong:`;
     wrongReason.append(wrongLabel, document.createTextNode(` ${buildWrongAnswerExplanation(item, item.userAnswer)}`));
     card.appendChild(wrongReason);
     if (item.notation) renderNotation(card.querySelector('.review-notation'), item.notation, 250);
@@ -1477,6 +1565,10 @@ function initializeQuizApp() {
   $('mistakes-back-button')?.addEventListener('click', closeHistoryView);
   $('needs-practice-back-button')?.addEventListener('click', closeHistoryView);
   $('needs-practice-list')?.addEventListener('click', (event) => {
+    if (event.target.closest('.adaptive-practice-action')) {
+      createAdaptivePractice();
+      return;
+    }
     const button = event.target.closest('.practice-category-action');
     if (button?.dataset.category) createCategoryPractice(button.dataset.category);
   });

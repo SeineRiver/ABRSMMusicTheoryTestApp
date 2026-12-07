@@ -110,6 +110,13 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 .history-empty { padding: 26px; border: 1px dashed var(--line); border-radius: 16px; background: var(--paper); color: var(--muted); }
 .history-empty h3 { margin: 0 0 8px; color: var(--ink); font-size: 1.05rem; }
 .history-empty p { margin: 0; line-height: 1.5; }
+.adaptive-practice-card { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
+.adaptive-practice-card h3, .adaptive-practice-card p { margin: 0; }
+.adaptive-practice-card h3 { color: var(--ink); font-size: 1.05rem; }
+.adaptive-practice-card p { color: var(--muted); line-height: 1.45; }
+.adaptive-practice-skills { font-size: 0.9rem; font-weight: 700; }
+.adaptive-practice-action { justify-self: start; }
+.adaptive-session-banner { margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--muted); font-size: 0.88rem; font-weight: 700; }
 .history-card { position: relative; }
 .history-card .history-tag { display: inline-block; margin-top: 12px; border-radius: 999px; background: var(--red-pale); color: var(--red); padding: 5px 9px; font-size: 0.72rem; font-weight: 800; }
 .history-notation { max-width: min(100%, 420px); }
@@ -153,6 +160,8 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 .answer-option.correct { border-color: var(--green); background: var(--green-pale); color: #0b5b49; }
 .answer-option.incorrect { border-color: var(--red); background: var(--red-pale); color: #8c1d17; }
 .answer-option:disabled { cursor: default; }
+.answer-inline-explanation { display: block; grid-column: 1 / -1; margin-top: 8px; padding-top: 8px; border-top: 1px solid currentColor; font-size: 0.82rem; font-weight: 500; line-height: 1.4; }
+.key-signature-builder > .answer-inline-explanation, .tonic-triad-builder > .answer-inline-explanation, .rest-value-builder > .answer-inline-explanation { padding: 10px 12px; border: 1px solid var(--red); border-radius: 10px; background: var(--red-pale); color: #8c1d17; }
 .interval-answer-option { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; min-height: 112px; padding: 10px 16px; }
 .pitch-answer-option { min-height: 58px; padding: 10px 6px; text-align: center; }
 .time-signature-answer-option { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; min-height: 86px; padding: 8px; }

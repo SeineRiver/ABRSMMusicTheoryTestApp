@@ -173,19 +173,63 @@ function normalizeQuestionFormCounts(value, questionCount) {
     throw new HttpError(400, 'session.questionFormCounts must be an object');
   }
   const entries = Object.entries(value);
-  if (entries.length > 32) throw new HttpError(400, 'session.questionFormCounts contains too many question types');
+  if (entries.length > 32) throw new HttpError(400, 'session.questionFormCounts contains too many categories or question types');
   const counts = {};
   let total = 0;
-  entries.forEach(([form, count]) => {
-    if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(form)) {
-      throw new HttpError(400, 'session.questionFormCounts has an invalid question type');
-    }
+  const addForm = (category, form, count) => {
+    if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(form)) throw new HttpError(400, 'session.questionFormCounts has an invalid question type');
     const normalized = integer(count, `session.questionFormCounts.${form}`, { min: 1, max: 100 });
-    counts[form] = normalized;
+    if (category) {
+      if (!counts[category]) counts[category] = {};
+      counts[category][form] = normalized;
+    } else counts[form] = normalized;
     total += normalized;
-  });
+  };
+  const nested = entries.some(([, count]) => count && typeof count === 'object' && !Array.isArray(count));
+  if (nested) {
+    entries.forEach(([category, forms]) => {
+      if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(category) || !forms || typeof forms !== 'object' || Array.isArray(forms)) {
+        throw new HttpError(400, 'session.questionFormCounts has an invalid category breakdown');
+      }
+      Object.entries(forms).forEach(([form, count]) => addForm(category, form, count));
+    });
+  } else {
+    entries.forEach(([form, count]) => addForm(null, form, count));
+  }
   if (total > questionCount) throw new HttpError(400, 'session.questionFormCounts exceeds the session question count');
   return counts;
+}
+
+function normalizeQuestionSkillCounts(value, questionCount) {
+  if (value === null || value === undefined) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'session.questionSkillCounts must be an object');
+  const entries = Object.entries(value);
+  if (entries.length > 100) throw new HttpError(400, 'session.questionSkillCounts contains too many skills');
+  const counts = {};
+  let total = 0;
+  entries.forEach(([skillId, count]) => {
+    if (!/^[a-z0-9][a-z0-9.-]{0,239}$/.test(skillId)) throw new HttpError(400, 'session.questionSkillCounts has an invalid skill ID');
+    const normalized = integer(count, `session.questionSkillCounts.${skillId}`, { min: 1, max: 100 });
+    counts[skillId] = normalized;
+    total += normalized;
+  });
+  if (total > questionCount) throw new HttpError(400, 'session.questionSkillCounts exceeds the session question count');
+  return counts;
+}
+
+function normalizePracticeType(value) {
+  const practiceType = value ?? 'test';
+  if (!['test', 'mistakes', 'adaptive'].includes(practiceType)) throw new HttpError(400, 'Invalid session.practiceType');
+  return practiceType;
+}
+
+function normalizeFocusSkills(value) {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 32) throw new HttpError(400, 'session.focusSkills must be an array of at most 32 skill IDs');
+  return [...new Set(value.map((skillId) => {
+    if (typeof skillId !== 'string' || !/^[a-z0-9][a-z0-9.-]{0,239}$/.test(skillId)) throw new HttpError(400, 'session.focusSkills has an invalid skill ID');
+    return skillId;
+  }))];
 }
 
 function normalizeSession(input, userId, now) {
@@ -201,6 +245,9 @@ function normalizeSession(input, userId, now) {
     requestedQuestionCount: integer(input.requestedQuestionCount, 'session.requestedQuestionCount', { min: 1, max: 100 }),
     questionCount,
     questionFormCounts: normalizeQuestionFormCounts(input.questionFormCounts, questionCount),
+    questionSkillCounts: normalizeQuestionSkillCounts(input.questionSkillCounts, questionCount),
+    practiceType: normalizePracticeType(input.practiceType),
+    focusSkills: normalizeFocusSkills(input.focusSkills),
     timedMode: booleanInteger(input.timedMode, 'session.timedMode'),
     startedAt: isoTimestamp(input.startedAt, 'session.startedAt'),
     completedAt: isoTimestamp(input.completedAt, 'session.completedAt', false),
@@ -255,9 +302,9 @@ async function syncHistory(request, env, userId) {
     statements.push(env.abrsm.prepare(
       `INSERT INTO practice_sessions
         (id, user_id, status, category, maximum_grade, requested_question_count, question_count,
-         question_form_counts_json, timed_mode, started_at, completed_at, score, attempt_count, correct_count, wrong_count,
-         created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         question_form_counts_json, question_skill_counts_json, practice_type, focus_skills_json,
+         timed_mode, started_at, completed_at, score, attempt_count, correct_count, wrong_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          user_id = excluded.user_id,
          status = excluded.status,
@@ -266,6 +313,9 @@ async function syncHistory(request, env, userId) {
          requested_question_count = excluded.requested_question_count,
          question_count = excluded.question_count,
          question_form_counts_json = excluded.question_form_counts_json,
+         question_skill_counts_json = excluded.question_skill_counts_json,
+         practice_type = excluded.practice_type,
+         focus_skills_json = excluded.focus_skills_json,
          timed_mode = excluded.timed_mode,
          started_at = excluded.started_at,
          completed_at = excluded.completed_at,
@@ -274,7 +324,7 @@ async function syncHistory(request, env, userId) {
          correct_count = excluded.correct_count,
          wrong_count = excluded.wrong_count,
          updated_at = excluded.updated_at`,
-    ).bind(session.id, session.userId, session.status, session.category, session.maximumGrade, session.requestedQuestionCount, session.questionCount, JSON.stringify(session.questionFormCounts), session.timedMode, session.startedAt, session.completedAt, session.score, session.attemptCount, session.correctCount, session.wrongCount, session.createdAt, session.updatedAt));
+    ).bind(session.id, session.userId, session.status, session.category, session.maximumGrade, session.requestedQuestionCount, session.questionCount, JSON.stringify(session.questionFormCounts), JSON.stringify(session.questionSkillCounts), session.practiceType, JSON.stringify(session.focusSkills), session.timedMode, session.startedAt, session.completedAt, session.score, session.attemptCount, session.correctCount, session.wrongCount, session.createdAt, session.updatedAt));
   });
 
   normalizedAttempts.forEach((attempt) => {
@@ -313,6 +363,8 @@ async function getHistory(env, userId) {
     env.abrsm.prepare(
       `SELECT id, status, category, maximum_grade AS maximumGrade, requested_question_count AS requestedQuestionCount,
               question_count AS questionCount, question_form_counts_json AS questionFormCountsJson,
+              question_skill_counts_json AS questionSkillCountsJson, practice_type AS practiceType,
+              focus_skills_json AS focusSkillsJson,
               timed_mode AS timedMode, started_at AS startedAt,
               completed_at AS completedAt, score, attempt_count AS attemptCount, correct_count AS correctCount,
               wrong_count AS wrongCount, created_at AS createdAt, updated_at AS updatedAt
@@ -330,8 +382,12 @@ async function getHistory(env, userId) {
     sessions: (sessionsResult.results || []).map((session) => {
       let questionFormCounts = {};
       try { questionFormCounts = JSON.parse(session.questionFormCountsJson || '{}'); } catch (error) { questionFormCounts = {}; }
-      const { questionFormCountsJson, ...rest } = session;
-      return { ...rest, questionFormCounts };
+      let questionSkillCounts = {};
+      let focusSkills = [];
+      try { questionSkillCounts = JSON.parse(session.questionSkillCountsJson || '{}'); } catch (error) { questionSkillCounts = {}; }
+      try { focusSkills = JSON.parse(session.focusSkillsJson || '[]'); } catch (error) { focusSkills = []; }
+      const { questionFormCountsJson, questionSkillCountsJson, focusSkillsJson, ...rest } = session;
+      return { ...rest, questionFormCounts, questionSkillCounts, focusSkills, practiceType: session.practiceType || 'test' };
     }),
     attempts: (attemptsResult.results || []).map((attempt) => ({
       ...attempt,

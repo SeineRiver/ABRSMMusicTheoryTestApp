@@ -53,20 +53,26 @@ test('retained summary scores remain available when older question details have 
 });
 
 test('answers and exact generated notation are stored locally and survive a module reload', async () => {
+  state.test = [
+    { category: 'pitches', questionForm: 'note-naming', skillId: 'pitches.note-name' },
+    { category: 'pitches', questionForm: 'note-naming', skillId: 'pitches.note-name' },
+  ];
   history.startPracticeSession(2);
   const notation = { abc: 'X:1\nL:1/4\nK:C\nC4|', alt: 'Original score' };
-  history.recordPracticeAttempt({ questionId: 'generated-1', skillId: 'pitch.test', category: 'pitches', question: 'Name this note.', notation, correct: 'C', userAnswer: 'D' }, false, true);
+  history.recordPracticeAttempt({ questionId: 'generated-1', skillId: 'pitch.test', category: 'pitches', question: 'Name this note.', notation, optionExplanations: { D: 'D is on the wrong staff position.' }, correct: 'C', userAnswer: 'D' }, false, true);
   state.score = 1;
   history.recordPracticeAttempt({ questionId: 'generated-2', skillId: 'pitch.test', category: 'pitches', question: 'Name this note.', correct: 'E', userAnswer: 'E' }, true, false);
   history.completePracticeSession();
   const persisted = JSON.parse(stored.get(key));
   assert.equal(persisted.sessions[0].score, 1);
   assert.equal(persisted.sessions[0].wrongCount, 1);
-  assert.deepEqual(persisted.sessions[0].questionFormCounts, { other: 2 });
+  assert.deepEqual(persisted.sessions[0].questionFormCounts, { pitches: { 'note-naming': 2 } });
+  assert.deepEqual(persisted.sessions[0].questionSkillCounts, { 'pitches.note-name': 2 });
   const reloaded = await import(`../js/history.js?reload=${Date.now()}`);
   assert.equal(reloaded.practiceHistory.attempts.length, 2);
   const wrong = reloaded.practiceHistory.attempts.find(a => !a.wasCorrect);
   assert.deepEqual(questionFromHistoryAttempt(wrong).notation, notation);
+  assert.equal(questionFromHistoryAttempt(wrong).optionExplanations.D, 'D is on the wrong staff position.');
   assert.equal(wrong.timedOut, true);
 });
 
@@ -74,7 +80,7 @@ test('question-type stats count unanswered questions in new sessions', () => {
   const data = {
     sessions: [session('forms', {
       category: 'time-signatures', questionCount: 3, attemptCount: 2,
-      questionFormCounts: { 'rhythm-grouping': 2, 'time-signature-identification': 1 },
+      questionFormCounts: { 'time-signatures': { 'rhythm-grouping': 2, 'time-signature-identification': 1 } },
     })],
     attempts: [
       attempt('group-right', 'forms', { category: 'time-signatures', questionForm: 'rhythm-grouping', wasCorrect: true }),
@@ -97,6 +103,25 @@ test('legacy question-type stats count answered questions only', () => {
   assert.deepEqual([group.correct, group.total, group.includesUnanswered], [1, 1, false]);
 });
 
+test('mixed-category adaptive sessions contribute correct totals to each original category', async () => {
+  const { categoryPerformance } = await import('../js/practice-stats.js');
+  const data = {
+    sessions: [session('adaptive', {
+      category: 'adaptive-practice', practiceType: 'adaptive', questionCount: 4, attemptCount: 3,
+      questionFormCounts: { intervals: { 'interval-identification': 2 }, pitches: { 'note-naming': 2 } },
+    })],
+    attempts: [
+      attempt('i1', 'adaptive', { category: 'intervals', wasCorrect: true }),
+      attempt('i2', 'adaptive', { category: 'intervals', wasCorrect: false }),
+      attempt('p1', 'adaptive', { category: 'pitches', wasCorrect: true }),
+    ],
+  };
+  const categories = categoryPerformance(testStats(data), data).sort((a, b) => a.category.localeCompare(b.category));
+  assert.deepEqual(categories.map(({ category, correct, total }) => [category, correct, total]), [
+    ['intervals', 1, 2], ['pitches', 1, 2],
+  ]);
+});
+
 test('wrong-answer feedback explains applied-question mistakes and timeouts', () => {
   const clef = {
     questionForm: 'clef-transposition', correct: 'C', targetClef: 'bass',
@@ -106,6 +131,21 @@ test('wrong-answer feedback explains applied-question mistakes and timeouts', ()
   assert.match(buildWrongAnswerExplanation(clef, 'A'), /same octave/);
   assert.match(buildWrongAnswerExplanation({ questionForm: 'rhythm-grouping', options: ['2+3'], correct: '2+3', explanation: '' }, '3+2'), /beams or accents/);
   assert.match(buildWrongAnswerExplanation({ questionForm: 'note-naming', correct: 'C4' }, null), /No answer was submitted/);
+});
+
+test('wrong-option feedback uses the selected distractor reason and diagnoses interactive builder mistakes', () => {
+  assert.equal(buildWrongAnswerExplanation({
+    options: ['A', 'B'], correct: 'A', optionExplanations: { B: 'B puts the melody in the wrong octave.' },
+  }, 'B'), 'B puts the melody in the wrong octave.');
+  assert.match(buildWrongAnswerExplanation({
+    answerType: 'key-signature', correct: 'sharp:F,C',
+  }, 'sharp:C,F'), /position 1 is F♯; you entered C♯/);
+  assert.match(buildWrongAnswerExplanation({
+    answerType: 'tonic-triad', correct: JSON.stringify({ signature: 'none', notes: ['C', 'E', 'G'] }),
+  }, JSON.stringify({ signature: 'none', notes: ['C', 'F', 'G'] })), /third is F; it should be E/);
+  assert.match(buildWrongAnswerExplanation({
+    answerType: 'rest-identification', correct: JSON.stringify([{ units: 8, dotted: false }]),
+  }, JSON.stringify([{ units: 4, dotted: false }])), /first rest is quaver rest; it should be crotchet rest/);
 });
 
 test('review formats saved builder answers from JSON snapshots', () => {

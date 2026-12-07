@@ -264,7 +264,7 @@ function serializeHistoryValue(value) {
 
 function questionSnapshotForHistory(question) {
   const snapshot = {};
-  ['questionId', 'skillId', 'category', 'questionForm', 'answerType', 'grade', 'question', 'image', 'notation', 'timeSignaturePrompt', 'triadMode', 'triadFunction', 'restCount', 'options', 'optionShifts', 'sourceClef', 'targetClef', 'transpositionShift', 'transpositionDirection', 'explanation'].forEach((key) => {
+  ['questionId', 'skillId', 'category', 'questionForm', 'answerType', 'grade', 'question', 'image', 'notation', 'timeSignaturePrompt', 'timeSignature', 'triadMode', 'triadFunction', 'triad', 'restCount', 'options', 'optionExplanations', 'optionShifts', 'sourceClef', 'targetClef', 'transpositionShift', 'transpositionDirection', 'explanation'].forEach((key) => {
     if (question[key] !== undefined) snapshot[key] = question[key];
   });
   return snapshot;
@@ -278,7 +278,7 @@ function upsertPracticeSession(session) {
   savePracticeHistory();
 }
 
-function startPracticeSession(questionCount) {
+function startPracticeSession(questionCount, options = {}) {
   const startedAt = new Date().toISOString();
   state.sessionId = createLocalId('session');
   state.sessionStartedAt = startedAt;
@@ -286,13 +286,22 @@ function startPracticeSession(questionCount) {
   upsertPracticeSession({
     id: state.sessionId,
     status: 'in-progress',
-    category: state.category,
-    maximumGrade: state.grade,
+    category: options.category || state.category,
+    practiceType: options.practiceType || 'test',
+    focusSkills: options.focusSkills || [],
+    maximumGrade: Math.max(state.grade, ...state.test.map((question) => Number(question.grade) || state.grade)),
     requestedQuestionCount: questionCount,
     questionCount: state.test.length,
     questionFormCounts: state.test.reduce((counts, question) => {
+      const category = question.category || state.category;
       const form = question.questionForm || question.answerType || 'other';
-      counts[form] = (counts[form] || 0) + 1;
+      if (!counts[category]) counts[category] = {};
+      counts[category][form] = (counts[category][form] || 0) + 1;
+      return counts;
+    }, {}),
+    questionSkillCounts: state.test.reduce((counts, question) => {
+      const skillId = question.skillId;
+      if (skillId) counts[skillId] = (counts[skillId] || 0) + 1;
       return counts;
     }, {}),
     timedMode: state.timerEnabled,

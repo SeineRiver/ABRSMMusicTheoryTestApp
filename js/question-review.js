@@ -9,6 +9,7 @@ function categoryLabel(category) {
     'tonic-triads': 'Tonic triads',
     'key-signatures': 'Key signatures',
     'time-signatures': 'Time signatures',
+    'adaptive-practice': 'Adaptive practice',
     terms: 'Terms & signs',
   }[category] || 'Music theory';
 }
@@ -35,11 +36,75 @@ function buildWrongAnswerExplanation(item, selectedValue) {
   }
   const selected = formatHistoryAnswer(item, selectedValue);
   const correct = formatHistoryAnswer(item, item?.correct);
+  const optionExplanation = item?.optionExplanations?.[String(selectedValue)];
+  if (typeof optionExplanation === 'string' && optionExplanation.trim()) return optionExplanation;
+  if (item?.answerType === 'key-signature') {
+    const parse = (value) => {
+      if (!value || value === 'none') return { accidental: 'none', notes: [] };
+      const [accidental, noteList = ''] = String(value).split(':');
+      return { accidental, notes: noteList ? noteList.split(',') : [] };
+    };
+    const chosen = parse(selectedValue);
+    const expected = parse(item.correct);
+    if (chosen.accidental !== expected.accidental) {
+      return `You chose ${chosen.accidental === 'none' ? 'no accidentals' : `${chosen.accidental}s`}; this key needs ${expected.accidental === 'none' ? 'no accidentals' : `${expected.accidental}s`}. Start with the key's correct accidental type, then enter its notes in standard order.`;
+    }
+    const mismatch = expected.notes.findIndex((note, index) => chosen.notes[index] !== note);
+    if (mismatch >= 0) {
+      const symbol = expected.accidental === 'sharp' ? '♯' : '♭';
+      const chosenNote = chosen.notes[mismatch];
+      return `In the standard ${expected.accidental} order, position ${mismatch + 1} is ${expected.notes[mismatch]}${symbol}; you entered ${chosenNote ? `${chosenNote}${symbol}` : 'nothing'} there. A key signature must keep the accidentals in that order.`;
+    }
+    if (chosen.notes.length !== expected.notes.length) {
+      return `You entered ${chosen.notes.length} accidental${chosen.notes.length === 1 ? '' : 's'}; this key needs ${expected.notes.length}. Stop after the required number in standard order.`;
+    }
+  }
+  if (item?.answerType === 'rest-identification') {
+    const parse = (value) => {
+      try { return typeof value === 'string' ? JSON.parse(value) : value; } catch (error) { return null; }
+    };
+    const chosen = parse(selectedValue);
+    const expected = parse(item.correct);
+    if (Array.isArray(chosen) && Array.isArray(expected)) {
+      const labels = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'];
+      const mismatch = expected.findIndex((rest, index) => !chosen[index] || rest.units !== chosen[index].units || Boolean(rest.dotted) !== Boolean(chosen[index].dotted));
+      if (mismatch >= 0) {
+        const expectedLabel = formatHistoryAnswer(item, JSON.stringify([expected[mismatch]])).replace(/^Rest 1: /, '');
+        const chosenLabel = chosen[mismatch] ? formatHistoryAnswer(item, JSON.stringify([chosen[mismatch]])).replace(/^Rest 1: /, '') : 'no value';
+        return `Your ${labels[mismatch] || `${mismatch + 1}th`} rest is ${chosenLabel}; it should be ${expectedLabel}. Count that blank inside its beat group and include any dot in its duration.`;
+      }
+      if (chosen.length !== expected.length) return `You entered ${chosen.length} rest value${chosen.length === 1 ? '' : 's'}, but the score has ${expected.length} blanks. Add one value for each numbered blank.`;
+    }
+  }
+  if (item?.answerType === 'tonic-triad') {
+    const parse = (value) => {
+      try { return typeof value === 'string' ? JSON.parse(value) : value; } catch (error) { return null; }
+    };
+    const chosen = parse(selectedValue);
+    const expected = parse(item.correct);
+    if (chosen && expected && Array.isArray(chosen.notes) && Array.isArray(expected.notes)) {
+      if (chosen.signature !== expected.signature) {
+        const wanted = formatKeySignatureAnswer(expected.signature);
+        const got = formatKeySignatureAnswer(chosen.signature);
+        return `Your key signature is ${got}; this question requires ${wanted}. Check both the accidental type and the number and order of notes in the signature zone.`;
+      }
+      const index = expected.notes.findIndex((note, noteIndex) => note !== chosen.notes[noteIndex]);
+      if (index >= 0) {
+        const names = ['root', 'third', 'fifth'];
+        const got = chosen.notes[index] ? formatHistoryAnswer({ answerType: 'tonic-triad' }, JSON.stringify({ signature: 'none', notes: [chosen.notes[index]] })).replace(/^No key signature; notes: /, '') : 'no note';
+        const wanted = formatHistoryAnswer({ answerType: 'tonic-triad' }, JSON.stringify({ signature: 'none', notes: [expected.notes[index]] })).replace(/^No key signature; notes: /, '');
+        return `The ${names[index] || `note ${index + 1}`} is ${got}; it should be ${wanted}. Keep the tonic-triad notes in root, third, fifth order and apply accidentals in the requested zone.`;
+      }
+      if (chosen.notes.length !== expected.notes.length) return `You entered ${chosen.notes.length} triad notes; this answer needs exactly the root, third, and fifth.`;
+    }
+  }
   switch (item?.questionForm) {
     case 'clef-transposition': {
       const shift = item.optionShifts?.[String(selectedValue)];
       const range = shift === undefined ? 'an incorrect pitch range' : shift === 0 ? 'the same octave' : `${Math.abs(shift)} octave${Math.abs(shift) === 1 ? '' : 's'} ${shift > 0 ? 'higher' : 'lower'}`;
-      return `This option places the melody in ${range}. The task asks for ${item.transpositionDirection} in ${item.targetClef || 'the target'} clef; check the clef and the register together.`;
+      const correctShift = item.optionShifts?.[String(item.correct)];
+      const correctRange = correctShift === undefined ? item.transpositionDirection : correctShift === 0 ? 'the same octave' : `${Math.abs(correctShift)} octave${Math.abs(correctShift) === 1 ? '' : 's'} ${correctShift > 0 ? 'higher' : 'lower'}`;
+      return `Your choice moves the melody ${range}; this task requires it ${correctRange} in ${item.targetClef || 'the target'} clef. Change the clef, then move every note by the required register.`;
     }
     case 'rhythm-grouping':
       return `Your choice groups the notes as ${selected}; the score shows ${correct}. Other groupings can be used in this meter, but they do not match the beams or accents shown.`;
@@ -59,24 +124,30 @@ function buildWrongAnswerExplanation(item, selectedValue) {
     }
     case 'interval-identification':
     case 'compound-interval-identification':
-      return `The interval name must match both its number and quality. Count letter steps for the number, then semitones and accidentals for the quality. ${item.explanation || ''}`.trim();
+      return `You chose ${selected}; the notes shown form ${correct}. Count letter steps for the interval number, then semitones and accidentals for its quality. ${item.explanation || ''}`.trim();
     case 'note-naming':
-      return `Start from the clef's reference line, count staff steps to the notehead, then apply the key signature. ${item.explanation || ''}`.trim();
+      return `${selected} does not match the notehead's staff position and key signature; the note is ${correct}. Start from the clef's reference line, count line/space steps, then apply the signature. ${item.explanation || ''}`.trim();
+    case 'enharmonic-equivalence':
+      return `${selected} does not sound at the same pitch as the written note; the matching enharmonic spelling is ${correct}. Enharmonic notes use different spellings for the same pitch. ${item.explanation || ''}`.trim();
+    case 'instrument-transposition':
+      return `You chose ${selected}, but the instrument's transposition is ${item.question.match(/sounds ([^.]+)\./)?.[1] || 'not the one required'}; this gives ${correct}. ${item.explanation || ''}`.trim();
     case 'scale-identification':
-      return `Compare the half-step pattern and the altered scale degrees; minor forms differ in how they treat the sixth and seventh. ${item.explanation || ''}`.trim();
+      return `${selected} does not match the scale's half-step pattern or altered degrees; the notes shown form ${correct}. Check whether the sixth or seventh is raised, and whether the passage is ascending or descending. ${item.explanation || ''}`.trim();
     case 'scale-degree':
-      return `Count scale notes from the tonic, not from the note shown. ${item.explanation || ''}`.trim();
+      return `${selected} is not the technical name of this note. Read its pitch from the clef and key signature, then count its position from the tonic. The note is ${correct}. ${item.explanation || ''}`.trim();
     case 'time-signature-identification':
-      return `Count the beats in each bar and the value that receives one beat, then match the notation to the signature. ${item.explanation || ''}`.trim();
+      return `${selected} would use a different beat count or beat unit from the bar shown; the signature is ${correct}. Count the groups in each bar, then match the denominator's note value. ${item.explanation || ''}`.trim();
     case 'time-signature-classification':
-      return `Check how each beat subdivides: two parts indicate simple time, three indicate compound time, and unequal beat groups indicate irregular time. ${item.explanation || ''}`.trim();
+      return `${selected} describes a different beat subdivision from the signature shown; it is ${correct}. Simple beats divide into two, compound beats into three, and irregular meters group beats in twos and threes. ${item.explanation || ''}`.trim();
     case 'rhythm-value':
     case 'irregular-division':
-      return `Count the note or rest value, or the number of equal subdivisions shown. ${item.explanation || ''}`.trim();
+      return `${selected} does not match the note/rest value or the number of equal subdivisions shown; the answer is ${correct}. Count the written duration or the number inside the tuplet bracket. ${item.explanation || ''}`.trim();
+    case 'chromatic-scale':
+      return `${selected} does not include every consecutive semitone from the starting note to the octave. The passage is a ${correct}; check the half steps between E–F and B–C as well. ${item.explanation || ''}`.trim();
     case 'triad-builder':
       return `Check the root, third, and fifth in order. Apply written accidentals to the correct note, or place them in the key signature when the question asks for one. ${item.explanation || ''}`.trim();
     case 'triad-inversion':
-      return `Identify the lowest note first; the bass note tells you whether the triad is in root position, first inversion, or second inversion. ${item.explanation || ''}`.trim();
+      return `${selected} would put a different chord tone in the bass. Identify the lowest note first; the shown triad is ${correct}. ${item.explanation || ''}`.trim();
     case 'missing-rest':
       return `Add the written values across the bar and check that they equal the time signature. ${item.explanation || ''}`.trim();
     default:

@@ -16,5 +16,7 @@ export const state = {
   sessionId: null,
   sessionStartedAt: null,
   sessionCompleted: false,
+  practiceType: 'test',
+  practiceFocusSkills: [],
   questionStartedAt: null,
 };

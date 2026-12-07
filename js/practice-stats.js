@@ -1,4 +1,4 @@
-import { recordTimestamp } from './history.js?v=2.5.0';
+import { recordTimestamp } from './history.js?v=2.6.0';
 
 const RECENCY_WEIGHTS = [25, 15, 10, 9.5, 8.5, 7.5, 7, 6.5, 6, 5];
 const QUESTION_FORM_LABELS = {
@@ -57,18 +57,34 @@ function testStats(history) {
     .sort((a, b) => recordTimestamp(b, ['startedAt']) - recordTimestamp(a, ['startedAt']));
 }
 
-function categoryPerformance(sessions) {
+function categoryPerformance(sessions, history = { attempts: [] }) {
   const groups = new Map();
   sessions.forEach((session) => {
     if (!session.answered) return;
-    let group = groups.get(session.category);
-    if (!group) {
-      group = { category: session.category, correct: 0, total: 0, tests: [] };
-      groups.set(session.category, group);
-    }
-    group.correct += session.correct;
-    group.total += session.total;
-    group.tests.push(session);
+    const formCounts = session.questionFormCounts && typeof session.questionFormCounts === 'object'
+      ? session.questionFormCounts
+      : {};
+    const isCategoryBreakdown = Object.values(formCounts).some((value) => value && typeof value === 'object' && !Array.isArray(value));
+    const totalsByCategory = isCategoryBreakdown
+      ? Object.fromEntries(Object.entries(formCounts).map(([category, forms]) => [category,
+        Object.values(forms).reduce((sum, count) => sum + (Number(count) || 0), 0)]))
+      : { [session.category || 'other']: session.total };
+    const attempts = sessionAttempts(history, session.id);
+    Object.entries(totalsByCategory).forEach(([category, total]) => {
+      if (!total) return;
+      const categoryAttempts = attempts.filter((attempt) => (attempt.category || session.category || 'other') === category);
+      const correct = !isCategoryBreakdown && category === session.category && categoryAttempts.length !== session.answered
+        ? session.correct
+        : categoryAttempts.filter((attempt) => attempt.wasCorrect).length;
+      let group = groups.get(category);
+      if (!group) {
+        group = { category, correct: 0, total: 0, tests: [] };
+        groups.set(category, group);
+      }
+      group.correct += correct;
+      group.total += total;
+      group.tests.push({ ...session, correct, total });
+    });
   });
 
   return [...groups.values()].map((group) => {
@@ -100,21 +116,29 @@ function questionFormPerformance(history, sessions = testStats(history)) {
     const attemptsByForm = new Map();
     attempts.forEach((attempt) => {
       const form = attempt.questionForm || 'other';
-      if (!attemptsByForm.has(form)) attemptsByForm.set(form, []);
-      attemptsByForm.get(form).push(attempt);
+      const key = `${attempt.category || session.category || 'other'}::${form}`;
+      if (!attemptsByForm.has(key)) attemptsByForm.set(key, []);
+      attemptsByForm.get(key).push(attempt);
     });
-    const forms = new Set([...Object.keys(counts || {}), ...attemptsByForm.keys()]);
-    forms.forEach((form) => {
-      const formAttempts = attemptsByForm.get(form) || [];
+    const isCategoryBreakdown = Object.values(counts || {}).some((value) => value && typeof value === 'object' && !Array.isArray(value));
+    const countedForms = isCategoryBreakdown
+      ? Object.entries(counts).flatMap(([category, forms]) => Object.entries(forms).map(([form, total]) => ({ category, form, total: Number(total) || 0 })))
+      : Object.entries(counts || {}).map(([form, total]) => ({ category: session.category || 'other', form, total: Number(total) || 0 }));
+    const forms = new Map(countedForms.map((entry) => [`${entry.category}::${entry.form}`, entry]));
+    attemptsByForm.forEach((_, key) => { if (!forms.has(key)) forms.set(key, { category: key.split('::')[0], form: key.slice(key.indexOf('::') + 2), total: 0 }); });
+    forms.forEach(({ category, form, total: countTotal }, key) => {
+      const formAttempts = attemptsByForm.get(key) || [];
       const answered = formAttempts.length;
-      const hasFormCount = Boolean(counts && Object.prototype.hasOwnProperty.call(counts, form));
-      const total = Math.max(answered, hasFormCount ? Number(counts[form]) || 0 : 0);
+      const hasFormCount = Boolean(counts && (isCategoryBreakdown
+        ? counts[category] && Object.prototype.hasOwnProperty.call(counts[category], form)
+        : Object.prototype.hasOwnProperty.call(counts, form)));
+      const total = Math.max(answered, countTotal || 0);
       if (!total) return;
-      const key = `${session.category || 'other'}::${form}`;
-      let group = groups.get(key);
+      const groupKey = `${category}::${form}`;
+      let group = groups.get(groupKey);
       if (!group) {
-        group = { category: session.category || 'other', form, label: questionFormLabel(form), correct: 0, total: 0, answered: 0, testCount: 0, includesUnanswered: true };
-        groups.set(key, group);
+        group = { category, form, label: questionFormLabel(form), correct: 0, total: 0, answered: 0, testCount: 0, includesUnanswered: true };
+        groups.set(groupKey, group);
       }
       group.correct += formAttempts.filter((attempt) => attempt.wasCorrect).length;
       group.total += total;

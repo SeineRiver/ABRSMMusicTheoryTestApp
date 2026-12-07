@@ -157,12 +157,18 @@ function shuffle(list) {
 
 function makeQuestion(grade, entry) {
   const { answer: correct } = entry;
-  const distractors = shuffle([...new Set(BANK[grade].filter((item) => isTermDistractor(entry, item)).map((item) => item.answer))]).slice(0, 3);
+  const distractorEntries = shuffle(BANK[grade].filter((item) => isTermDistractor(entry, item) && item.answer !== correct)
+    .filter((item, index, items) => items.findIndex((candidate) => candidate.answer === item.answer) === index)).slice(0, 3);
+  const distractors = distractorEntries.map((item) => item.answer);
   // Illustrated entries use a visual-focused prompt; shared notation may add
   // the specific marking so the learner can tell which symbol is being asked.
   // Text-only entries name the term because the definition is being recalled.
   const question = entry.displayQuestion || entry.question;
-  return { ...entry, questionKey: entry.question, question, questionForm: entry.image ? 'notation-sign' : 'term-definition', correct, options: shuffle([correct, ...distractors]), userAnswer: null };
+  const optionExplanations = Object.fromEntries(distractorEntries.map((distractor) => [
+    distractor.answer,
+    `That definition belongs to “${distractor.questionKey || distractor.question}.” This question asks about “${entry.questionKey || entry.question},” which means ${correct}.`,
+  ]));
+  return { ...entry, questionKey: entry.question, question, questionForm: entry.image ? 'notation-sign' : 'term-definition', correct, options: shuffle([correct, ...distractors]), optionExplanations, userAnswer: null };
 }
 
 function randomFrom(list) {
@@ -224,6 +230,14 @@ function makeIntervalQuestion(root, interval, rootGrade = CURRICULUM.questionFor
   const distractors = [...new Set([...sameLetterDistractors(correct), adjacentLetterDistractor(correct)])]
     .filter((option) => option !== correct).slice(0, 3);
   const displayedCorrect = formatPitchName(correct);
+  const displayedOptions = shuffle([correct, ...distractors].map(formatPitchName));
+  const optionExplanations = Object.fromEntries(displayedOptions.filter((option) => option !== displayedCorrect).map((option) => {
+    const chosenRaw = option.replaceAll('𝄪', '##').replaceAll('𝄫', 'bb').replaceAll('♯', '#').replaceAll('♭', 'b');
+    const reason = chosenRaw[0] !== correct[0]
+      ? `It has a ${chosenRaw[0]} letter, so it spans the wrong interval number; a ${interval.name} above ${formatPitchName(root)} must use ${correct[0]}.`
+      : `It has the right letter for a ${interval.name}, but the accidental gives the wrong interval quality; the required spelling is ${displayedCorrect}.`;
+    return [option, `${reason} Count ${interval.semitones} semitones from ${formatPitchName(root)} and check the letter steps.`];
+  }));
 
   return {
     id: `interval-${root}-${interval.id}`,
@@ -233,7 +247,8 @@ function makeIntervalQuestion(root, interval, rootGrade = CURRICULUM.questionFor
     question: `What is the ${interval.name} above the following note?`,
     answer: displayedCorrect,
     correct: displayedCorrect,
-    options: shuffle([correct, ...distractors].map(formatPitchName)),
+    options: displayedOptions,
+    optionExplanations,
     explanation: `A ${interval.name.toLowerCase()} is ${interval.semitones} semitone${interval.semitones === 1 ? '' : 's'}. Count ${interval.semitones} semitone${interval.semitones === 1 ? '' : 's'} up from ${formatPitchName(root)}; the letter name is ${interval.number === 1 ? 'unchanged' : `${interval.steps} diatonic step${interval.steps === 1 ? '' : 's'}`}, so the correctly spelled answer is ${displayedCorrect}.`,
     image: null,
     notation: makeIntervalNotation(root),
@@ -264,17 +279,15 @@ function makeIntervalRecognitionQuestion() {
     option.id !== interval.id && Math.abs(option.semitones - interval.semitones) <= 2
       && option.grade <= questionGrade
   ))).sort((left, right) => Number(right.number === interval.number) - Number(left.number === interval.number));
-  const otherPresentation = presentation === 'harmonic' ? 'melodic' : 'harmonic';
-  const answerLabel = (option, style) => `${option.name} (${style})`;
-  const correct = answerLabel(interval, presentation);
-  const options = [correct];
-  if (options.length < 4) options.push(answerLabel(interval, otherPresentation));
-  nearby.forEach((candidate) => {
-    for (const style of shuffle(['harmonic', 'melodic'])) {
-      const label = answerLabel(candidate, style);
-      if (!options.includes(label) && options.length < 4) options.push(label);
-    }
-  });
+  const correct = interval.name;
+  const options = [correct, ...nearby.slice(0, 3).map((candidate) => candidate.name)];
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== correct).map((option) => {
+    const candidate = nearby.find((entry) => entry.name === option);
+    const distinction = candidate.number !== interval.number
+      ? `It spans a ${candidate.number}${candidate.number === 2 ? 'nd' : candidate.number === 3 ? 'rd' : 'th'}, but the shown notes span a ${interval.number}${interval.number === 2 ? 'nd' : interval.number === 3 ? 'rd' : 'th'}.`
+      : `It has ${candidate.semitones} semitones, while the shown ${interval.name.toLowerCase()} has ${interval.semitones}.`;
+    return [option, `${distinction} Count the letter steps for the interval number, then compare semitones for the quality.`];
+  }));
 
   return {
     id: `interval-recognition-${presentation}-${interval.id}-${Math.random().toString(36).slice(2, 8)}`,
@@ -286,7 +299,8 @@ function makeIntervalRecognitionQuestion() {
     answer: correct,
     correct,
     options: shuffle(options),
-    explanation: `This is a ${interval.name.toLowerCase()} (${interval.semitones} semitones) shown ${presentation === 'harmonic' ? 'with both notes sounding together' : 'as two notes in succession'}. The spelling spans a ${interval.number === 1 ? 'unison' : `${interval.number}${interval.number === 2 ? 'nd' : interval.number === 3 ? 'rd' : 'th'}`}.`,
+    optionExplanations,
+    explanation: `This is a ${interval.name.toLowerCase()} (${interval.semitones} semitones), shown ${presentation === 'harmonic' ? 'with both notes sounding together' : 'as two notes in succession'}. Its spelling spans a ${interval.number === 1 ? 'unison' : `${interval.number}${interval.number === 2 ? 'nd' : interval.number === 3 ? 'rd' : 'th'}`}.`,
     image: null,
     notation: {
       abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${notation}`,
@@ -317,6 +331,13 @@ function makeCompoundIntervalRecognitionQuestion() {
     const candidateNumber = candidate.steps + 8;
     return candidate.name.replace(/\d+(?:st|nd|rd|th)$/, ordinal(candidateNumber));
   }))];
+  const optionExplanations = Object.fromEntries(labels.filter((label) => label !== compoundName).map((label) => {
+    const candidate = simpleIntervals.find((entry) => entry.name.replace(/\d+(?:st|nd|rd|th)$/, ordinal(entry.steps + 8)) === label);
+    const difference = candidate.number !== interval.number
+      ? `It spans a ${ordinal(candidate.steps + 8)} rather than the shown ${ordinal(number)}.`
+      : `It has ${candidate.semitones + 12} semitones rather than the shown ${interval.semitones + 12}.`;
+    return [label, `${difference} A compound interval is an octave plus its corresponding simple interval.`];
+  }));
   return {
     id: `compound-interval-${root}-${interval.id}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'intervals',
@@ -327,6 +348,7 @@ function makeCompoundIntervalRecognitionQuestion() {
     answer: compoundName,
     correct: compoundName,
     options: shuffle([compoundName, ...shuffle(labels.filter((label) => label !== compoundName)).slice(0, 3)]),
+    optionExplanations,
     explanation: `${compoundName} is an octave plus a ${interval.name.toLowerCase()}; it spans ${interval.semitones + 12} semitones.`,
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${notation}`, alt: `${presentation === 'harmonic' ? 'Two simultaneous notes' : 'Two successive notes'} in ${clef} clef` },
@@ -384,6 +406,14 @@ function makePitchQuestion() {
   ];
   const distractors = [...sameLetterDistractors(note), randomFrom(neighbours)];
   const correct = formatPitchName(note);
+  const options = shuffle([correct, ...distractors.map(formatPitchName)]);
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== correct).map((option) => {
+    const chosen = option.replaceAll('𝄪', '##').replaceAll('𝄫', 'bb').replaceAll('♯', '#').replaceAll('♭', 'b');
+    const reason = chosen[0] !== note[0]
+      ? `The notehead is on the ${note[0]} staff position, but ${option} uses the ${chosen[0]} letter. Count from the clef reference to get ${note[0]} first.`
+      : `The letter is right, but ${option} applies a different accidental. The ${scaleName} key signature makes this note ${correct}.`;
+    return [option, reason];
+  }));
 
   return {
     id: `pitch-${key}-${note}-${clef}-${Math.random().toString(36).slice(2, 8)}`,
@@ -393,7 +423,8 @@ function makePitchQuestion() {
     question: 'Name this note.',
     answer: correct,
     correct,
-    options: shuffle([correct, ...distractors.map(formatPitchName)]),
+    options,
+    optionExplanations,
     explanation: `First use the ${clef} clef: ${clefReference(clef)}. Count line or space steps from that reference to the notehead, then apply the ${scaleName} key signature. The note is ${correct}. A common error is reading the right staff position but forgetting its key-signature accidental, or shifting to a neighboring line or space.`,
     image: null,
     notation: {
@@ -413,6 +444,18 @@ function makeEnharmonicQuestion() {
   const clef = randomFrom(['treble', 'alto', 'bass']);
   const octave = randomFrom(SAFE_ROOT_OCTAVES[clef][written[0]]);
   const options = [equivalent, ...shuffle(pairs.map(([, option]) => option).filter((option) => option !== equivalent)).slice(0, 3)];
+  const pitchClass = (name) => {
+    const normalized = name.replaceAll('𝄪', '##').replaceAll('𝄫', 'bb').replaceAll('♯', '#').replaceAll('♭', 'b');
+    const natural = NATURAL_PITCH_CLASSES[normalized[0]];
+    return ((natural + accidentalSemitones(normalized)) % 12 + 12) % 12;
+  };
+  const correctName = formatPitchName(equivalent);
+  const optionsDisplay = shuffle(options.map(formatPitchName));
+  const optionExplanations = Object.fromEntries(optionsDisplay.filter((option) => option !== correctName).map((option) => {
+    const distance = (pitchClass(option) - pitchClass(written) + 12) % 12;
+    const nearestDistance = Math.min(distance, 12 - distance);
+    return [option, `${option} is ${nearestDistance} semitone${nearestDistance === 1 ? '' : 's'} from ${formatPitchName(written)}; an enharmonic equivalent must sound at the same pitch. The matching spelling here is ${correctName}.`];
+  }));
   return {
     id: `enharmonic-${written}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'pitches',
@@ -421,7 +464,8 @@ function makeEnharmonicQuestion() {
     question: 'Which note is enharmonically equivalent to this note?',
     answer: formatPitchName(equivalent),
     correct: formatPitchName(equivalent),
-    options: shuffle(options.map(formatPitchName)),
+    options: optionsDisplay,
+    optionExplanations,
     explanation: `${formatPitchName(written)} and ${formatPitchName(equivalent)} sound at the same pitch, even though they are written differently.`,
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${noteToAbc(written, octave)}4`, alt: `Single note in ${clef} clef` },
@@ -442,6 +486,10 @@ function makeInstrumentTranspositionQuestion() {
   const direction = toConcert ? 'concert pitch' : `a part for the ${example.instrument}`;
   const sourceAbcKey = sourceKey.replace(' major', '').replace('♭', 'b');
   const options = ['C major', 'A major', 'B♭ major', 'F major'];
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== answer).map((option) => [
+    option,
+    `You chose ${option}. For a ${example.instrument}, ${example.interval}; ${sourceKey} therefore becomes ${answer} ${toConcert ? 'at concert pitch' : 'as the written part'}.`,
+  ]));
   return {
     id: `instrument-transposition-${example.instrument[0]}-${toConcert ? 'concert' : 'written'}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'pitches',
@@ -451,6 +499,7 @@ function makeInstrumentTranspositionQuestion() {
     answer,
     correct: answer,
     options: shuffle([answer, ...options.filter((option) => option !== answer).slice(0, 3)]),
+    optionExplanations,
     explanation: toConcert
       ? `Transpose the written key ${example.interval}: ${example.written} becomes ${example.concert} at concert pitch.`
       : `Transpose from concert pitch in the opposite direction: ${example.concert} becomes written ${example.written} for an ${example.instrument}.`,
@@ -606,6 +655,11 @@ function makeTriadInversionQuestion() {
   const inversion = randomFrom([0, 1, 2]);
   const labels = ['Root position', 'First inversion', 'Second inversion'];
   const answer = labels[inversion];
+  const bassNotes = [notes[0], notes[1], notes[2]];
+  const optionExplanations = Object.fromEntries(labels.filter((label) => label !== answer).map((label) => {
+    const optionInversion = labels.indexOf(label);
+    return [label, `${label} would put ${formatPitchName(bassNotes[optionInversion])} in the bass. The lowest note shown is ${formatPitchName(bassNotes[inversion])}, so this triad is in ${answer.toLowerCase()}.`];
+  }));
   return {
     id: `triad-inversion-${keyName}-${functionChoice.degree}-${inversion}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'tonic-triads',
@@ -615,6 +669,7 @@ function makeTriadInversionQuestion() {
     answer,
     correct: answer,
     options: labels,
+    optionExplanations,
     explanation: `${answer} has ${formatPitchName(notes[inversion])} as its lowest note.`,
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=treble\n${triadChordAbc(notes, inversion)}|`, alt: `${functionChoice.name} triad in ${keyName}` },
@@ -631,6 +686,17 @@ function makeCadenceQuestion() {
     { name: 'Imperfect cadence', degrees: [1, 5], explanation: 'An imperfect cadence ends on the dominant (V).' },
   ];
   const type = randomFrom(types);
+  const cadenceDescriptions = {
+    'Perfect cadence': 'V–I (dominant to tonic)',
+    'Plagal cadence': 'IV–I (subdominant to tonic)',
+    'Imperfect cadence': 'I–V (tonic to dominant)',
+    'Interrupted cadence': 'V to a substitute tonic chord, often vi',
+  };
+  const options = shuffle([type.name, ...types.filter((candidate) => candidate !== type).map((candidate) => candidate.name), 'Interrupted cadence']);
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== type.name).map((option) => [
+    option,
+    `${option} normally follows ${cadenceDescriptions[option]}. The shown progression is ${type.name} (${cadenceDescriptions[type.name]}).`,
+  ]));
   const chordFor = (degree) => triadChordAbc([0, 2, 4].map((offset) => scaleNotes[(degree - 1 + offset) % 7]));
   return {
     id: `cadence-${keyName}-${type.name.replaceAll(' ', '-').toLowerCase()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -640,7 +706,8 @@ function makeCadenceQuestion() {
     question: `Identify this cadence in ${keyName}.`,
     answer: type.name,
     correct: type.name,
-    options: shuffle([type.name, ...types.filter((candidate) => candidate !== type).map((candidate) => candidate.name), 'Interrupted cadence']),
+    options,
+    optionExplanations,
     explanation: type.explanation,
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=treble\n${chordFor(type.degrees[0])}|${chordFor(type.degrees[1])}||`, alt: `Two-chord progression in ${keyName}` },
@@ -665,6 +732,10 @@ function makeCadenceChordChoiceQuestion() {
   ];
   const answer = chordLabels.find((label) => label.startsWith(cadence.chord));
   const cadenceNote = cadence.degree === 1 ? notes[4] : notes[0];
+  const optionExplanations = Object.fromEntries(chordLabels.filter((label) => label !== answer).map((label) => [
+    label,
+    `${label.split(':')[0]} is not the chord function this cadence needs. The melody ends on ${formatPitchName(cadenceNote)}; for a ${cadence.name}, use ${answer}.`,
+  ]));
   const melody = [notes[0], notes[1], notes[2], notes[4], notes[3], notes[2], notes[1], cadenceNote];
   const abcNotes = melody.map((note, index) => `${noteToAbc(note, index > 3 ? 5 : 4)}2`).join(' ');
   const preceding = cadence.degree === 5 ? 'The dominant chord contains scale degree 7, which leads up to the tonic.'
@@ -679,6 +750,7 @@ function makeCadenceChordChoiceQuestion() {
     answer,
     correct: answer,
     options: shuffle(chordLabels),
+    optionExplanations,
     explanation: `The final melody note is ${formatPitchName(cadenceNote)}, which is ${cadence.degree === 1 ? 'the dominant' : 'the tonic'} in ${keyName}. A ${cadence.name} uses ${cadence.degree === 5 ? 'V–I' : cadence.degree === 4 ? 'IV–I' : 'I–V'}, so choose ${answer}. ${preceding} The note names in the chord are listed in the answer; build each triad by taking alternate notes from the key's scale.`,
     image: null,
     notation: { abc: `X:1\nM:4/4\nL:1/8\nK:${key}\nV:1 clef=treble\n${abcNotes}|]`, alt: `Short melody in ${keyName}` },
@@ -799,6 +871,18 @@ function makeTimeSignatureQuestion() {
     const conflictsWithAnOption = options.some((option) => CONFUSING_TIME_SIGNATURES.get(option) === label);
     if (options.length < 4 && !options.includes(label) && !conflictsWithAnOption) options.push(label);
   });
+  const optionsDisplay = shuffle(options);
+  const optionExplanations = Object.fromEntries(optionsDisplay.filter((option) => option !== signature.label).map((option) => {
+    const chosen = TIME_SIGNATURES.find((candidate) => candidate.label === option);
+    const describe = (value) => {
+      if (value.top === 5 || value.top === 7) return `${value.label} groups irregular beats in twos and threes`;
+      const compoundMeter = value.top > 3 && value.top % 3 === 0;
+      const beats = compoundMeter ? value.top / 3 : value.top;
+      const unit = value.bottom === 4 ? 'crotchets' : value.bottom === 2 ? 'minims' : 'quavers';
+      return `${value.label} has ${beats} ${compoundMeter ? 'compound beats of three' : 'beats'} counted in ${unit}`;
+    };
+    return [option, `Your choice would mean ${describe(chosen)}; the bar shown is ${describe(signature)}. Read both the beat grouping and the note value represented by the bottom number.`];
+  }));
   return {
     id: `time-signature-${signature.label}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'time-signatures',
@@ -807,7 +891,9 @@ function makeTimeSignatureQuestion() {
     question: 'What is the time signature of the following bars?',
     answer: signature.label,
     correct: signature.label,
-    options: shuffle(options),
+    options: optionsDisplay,
+    optionExplanations,
+    timeSignature: signature,
     explanation: signature.top === 5 || signature.top === 7
       ? `${signature.label} is irregular: its beats group in twos and threes${signature.top === 7 ? ', with one extra group of two' : ''}. Read the grouping across each bar, then match the total to the numerator. Do not assume the beats are all the same length.`
       : compound
@@ -830,6 +916,21 @@ function timeSignatureClass(signature) {
 function makeTimeSignatureClassificationQuestion() {
   const signature = randomFrom(TIME_SIGNATURES);
   const correct = timeSignatureClass(signature);
+  const options = shuffle([correct, ...shuffle(TIME_SIGNATURE_CLASSES.filter((option) => option !== correct)).slice(0, 3)]);
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== correct).map((option) => {
+    const chosen = option.startsWith('Simple')
+      ? 'Simple time has beats dividing into two equal parts.'
+      : option.startsWith('Compound')
+        ? 'Compound time has beats dividing into three equal parts.'
+        : 'Irregular time groups its beats in twos and threes.';
+    return [option, `${chosen} The shown ${signature.label} signature is ${correct.toLowerCase()}, because ${
+      signature.top === 5 || signature.top === 7
+        ? 'its numerator is grouped in twos and threes.'
+        : signature.top > 3 && signature.top % 3 === 0
+          ? `its ${signature.top} denominator-notes make ${signature.top / 3} main beats, each split into three.`
+          : `its ${signature.top} beats each split into two.`
+    }`];
+  }));
   return {
     id: `time-classification-${signature.label}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'time-signatures',
@@ -839,7 +940,9 @@ function makeTimeSignatureClassificationQuestion() {
     question: 'How is this time signature classified?',
     answer: correct,
     correct,
-    options: shuffle([correct, ...shuffle(TIME_SIGNATURE_CLASSES.filter((option) => option !== correct)).slice(0, 3)]),
+    options,
+    optionExplanations,
+    timeSignature: signature,
     explanation: `${signature.label} is ${correct.toLowerCase()}. ${signature.top === 5 || signature.top === 7
       ? `Its ${signature.top} beats are grouped in twos and threes${signature.top === 7 ? ', with one extra group of two' : ''}.`
       : signature.top > 3 && signature.top % 3 === 0
@@ -860,6 +963,11 @@ function makeAdvancedRhythmQuestion() {
       abc: 'X:1\nM:none\nL:1/8\nK:C\nV:1 clef=treble\nC7',
       explanation: 'A minim is 4 quavers. The first dot adds half its value (2 quavers); the second adds half of that (1 more). Total: 4 + 2 + 1 = 7 quavers. The 6-quaver distractor counts only one dot; 5 misses the second dot; 8 treats it as two minims.',
       options: ['A minim + a crotchet + a quaver (7 quavers)', 'A minim + a crotchet (6 quavers)', 'A minim + a quaver (5 quavers)', 'Two minims (8 quavers)'],
+      optionExplanations: {
+        'A minim + a crotchet (6 quavers)': 'That counts the minim and the first dot but misses the second dot, which adds one more quaver. The total is 7 quavers.',
+        'A minim + a quaver (5 quavers)': 'That counts only the second dot and misses the first dot, worth 2 quavers. The total is 7 quavers.',
+        'Two minims (8 quavers)': 'This treats the single double-dotted minim as two separate minims. Add the base value and both dots: 4 + 2 + 1 = 7 quavers.',
+      },
     },
     {
       answer: 'Duplet',
@@ -867,6 +975,11 @@ function makeAdvancedRhythmQuestion() {
       abc: 'X:1\nM:6/8\nL:1/8\nK:C\nV:1 clef=treble\n(2CD EFG',
       explanation: 'The bracketed 2 means two equal notes fit into the time normally occupied by three notes of that value. A triplet does the reverse comparison: three notes fit into the time of two. Count the notes inside the bracket, not the total notes in the bar.',
       options: ['Duplet', 'Triplet', 'Double-dotted rhythm', 'Syncopation'],
+      optionExplanations: {
+        Triplet: 'A triplet has three notes in the time normally occupied by two; the bracket here shows a duplet, with two notes in the time of three.',
+        'Double-dotted rhythm': 'Dots change a note’s duration; they do not create the bracketed group of two equal notes shown here.',
+        Syncopation: 'Syncopation shifts emphasis onto a normally weak beat; it does not describe the bracketed two-note division shown here.',
+      },
     },
     {
       answer: 'A minim rest + a crotchet rest + a quaver rest (7 quavers)',
@@ -874,6 +987,11 @@ function makeAdvancedRhythmQuestion() {
       abc: 'X:1\nM:none\nL:1/8\nK:C\nV:1 clef=bass\nz7',
       explanation: 'A minim rest is 4 quavers. Its first dot adds 2 and its second adds 1, so it lasts 4 + 2 + 1 = 7 quavers. The 6-quaver distractor counts only one dot; 5 misses the second dot; 8 treats it as two minims.',
       options: ['A minim rest + a crotchet rest + a quaver rest (7 quavers)', 'A minim rest + a crotchet rest (6 quavers)', 'A minim rest + a quaver rest (5 quavers)', 'Two minim rests (8 quavers)'],
+      optionExplanations: {
+        'A minim rest + a crotchet rest (6 quavers)': 'That counts the first dot but misses the second dot, which adds one more quaver. The double-dotted minim rest lasts 7 quavers.',
+        'A minim rest + a quaver rest (5 quavers)': 'That misses the first dot, worth 2 quavers. Include both dots: 4 + 2 + 1 = 7 quavers.',
+        'Two minim rests (8 quavers)': 'The notation is one double-dotted minim rest, not two separate minim rests. Its total is 7 quavers.',
+      },
     },
     {
       answer: 'Two semibreves (8 crotchets)',
@@ -881,6 +999,11 @@ function makeAdvancedRhythmQuestion() {
       abc: 'X:1\nM:4/2\nL:1/8\nK:C\nV:1 clef=treble\nC16||',
       explanation: 'A breve lasts for two semibreves. Each semibreve is four crotchets, so the breve is 2 × 4 = 8 crotchets. One semibreve is half the value; three minims total only 6 crotchets.',
       options: ['Two semibreves (8 crotchets)', 'One semibreve (4 crotchets)', 'One minim (2 crotchets)', 'Three minims (6 crotchets)'],
+      optionExplanations: {
+        'One semibreve (4 crotchets)': 'A semibreve is half a breve. A breve lasts for two semibreves, or 8 crotchets.',
+        'One minim (2 crotchets)': 'A minim is one quarter of a breve. The shown breve lasts for 8 crotchets.',
+        'Three minims (6 crotchets)': 'Three minims total 6 crotchets, but a breve lasts for 8 crotchets.',
+      },
     },
     {
       answer: 'Two semibreves (8 crotchets)',
@@ -888,9 +1011,15 @@ function makeAdvancedRhythmQuestion() {
       abc: 'X:1\nM:4/2\nL:1/8\nK:C\nV:1 clef=treble\nz16||',
       explanation: 'A breve rest lasts for two semibreves, or eight crotchets. One semibreve is half as long; three minims add up to six crotchets.',
       options: ['Two semibreves (8 crotchets)', 'One semibreve (4 crotchets)', 'One minim (2 crotchets)', 'Three minims (6 crotchets)'],
+      optionExplanations: {
+        'One semibreve (4 crotchets)': 'One semibreve rest is half a breve rest. A breve rest lasts for two semibreves, or 8 crotchets.',
+        'One minim (2 crotchets)': 'A minim rest is one quarter of a breve rest. The shown breve rest lasts for 8 crotchets.',
+        'Three minims (6 crotchets)': 'Three minim rests total 6 crotchets, but a breve rest lasts for 8 crotchets.',
+      },
     },
   ];
   const example = randomFrom(examples);
+  const optionExplanations = example.optionExplanations || {};
   return {
     id: `advanced-rhythm-${example.answer.replaceAll(' ', '-').toLowerCase()}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'time-signatures',
@@ -901,6 +1030,7 @@ function makeAdvancedRhythmQuestion() {
     answer: example.answer,
     correct: example.answer,
     options: shuffle(example.options),
+    optionExplanations,
     explanation: example.explanation,
     image: null,
     notation: { abc: example.abc, alt: example.abc.includes('z') ? 'A rest in treble clef' : 'A note in treble clef' },
@@ -941,6 +1071,10 @@ function makeRhythmGroupingQuestion(maximumGrade) {
   const answer = label(example.correct);
   const options = [answer, ...example.distractors.map(label)];
   const groupingCue = example.groupUnit === 'crotchets' ? 'accents' : 'beaming';
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== answer).map((option) => {
+    const chosenGroups = option.match(/\d+/g).map(Number);
+    return [option, `You grouped the ${example.groupUnit} as ${chosenGroups.join(' + ')}; the ${groupingCue} mark ${example.correct.join(' + ')}. Follow each beam/accent group separately, then check the total of ${noteCount} ${example.groupUnit}.`];
+  }));
   return {
     id: `rhythm-grouping-${example.signature}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'time-signatures',
@@ -950,6 +1084,7 @@ function makeRhythmGroupingQuestion(maximumGrade) {
     answer,
     correct: answer,
     options: shuffle(options),
+    optionExplanations,
     explanation: `The ${groupingCue} show ${answer}. Count the ${example.groupUnit} in each group; together they make ${noteCount} ${example.groupUnit} in the bar. Other groupings can also be used in this meter, but they are not the grouping shown here.`,
     image: null,
     notation: { abc: `X:1\nM:${example.signature}\nL:1/8\nK:C\nV:1 clef=treble\n${groupedNotes}|]`, alt: `One bar of ${example.signature} with beat groups marked by ${groupingCue}` },
@@ -962,6 +1097,12 @@ function makeIrregularDivisionQuestion() {
     { name: 'Quintuplet', abc: 'X:1\nM:4/4\nL:1/8\nK:C\nV:1 clef=treble\n(5CDEFG', explanation: 'A quintuplet divides a simple time value into five equal notes instead of its usual division.' },
     { name: 'Septuplet', abc: 'X:1\nM:4/4\nL:1/8\nK:C\nV:1 clef=treble\n(7CDEFGAB', explanation: 'A septuplet divides a simple time value into seven equal notes instead of its usual division.' },
   ]);
+  const options = shuffle([example.name, ...['Duplet', 'Triplet', 'Quintuplet', 'Septuplet'].filter((name) => name !== example.name).slice(0, 3)]);
+  const divisionCount = example.name === 'Quintuplet' ? 5 : 7;
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== example.name).map((option) => {
+    const chosenCount = { Duplet: 2, Triplet: 3, Quintuplet: 5, Septuplet: 7 }[option];
+    return [option, `${option} divides the time into ${chosenCount} equal notes; the bracket shows ${divisionCount}, so this is a ${example.name.toLowerCase()}.`];
+  }));
   return {
     id: `irregular-division-${example.name.toLowerCase()}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'time-signatures',
@@ -970,7 +1111,8 @@ function makeIrregularDivisionQuestion() {
     question: 'What irregular division is shown?',
     answer: example.name,
     correct: example.name,
-    options: shuffle([example.name, ...['Duplet', 'Triplet', 'Quintuplet', 'Septuplet'].filter((name) => name !== example.name).slice(0, 3)]),
+    options,
+    optionExplanations,
     explanation: example.explanation,
     image: null,
     notation: { abc: example.abc, alt: 'Bar showing an irregular rhythmic division' },
@@ -1147,6 +1289,12 @@ function makeScaleQuestion() {
   const randomOption = randomFrom(SCALE_QUESTIONS
     .map(({ answer }) => answer)
     .filter((answer) => ![scale.answer, relativeOption, parallelOption].includes(answer)));
+  const options = shuffle([scale.answer, relativeOption, parallelOption, randomOption]);
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== scale.answer).map((option) => {
+    if (option === relativeOption) return [option, `${option} is the relative key: it shares the key signature but has a different tonic. Identify this passage from its tonic and half-step pattern; it is ${scale.answer}.`];
+    if (option === parallelOption) return [option, `${option} is the parallel key: it shares the tonic but has a different mode and key signature. Check the raised degrees shown; this passage is ${scale.answer}.`];
+    return [option, `${option} has a different tonic or scale pattern. In the shown ${direction} passage, check the semitone pattern and any raised sixth or seventh; it is ${scale.answer}.`];
+  }));
   return {
     id: `scale-identification-${Math.random().toString(36).slice(2, 8)}`,
     category: 'key-signatures',
@@ -1156,7 +1304,8 @@ function makeScaleQuestion() {
     question: 'Identify this scale.',
     answer: scale.answer,
     correct: scale.answer,
-    options: shuffle([scale.answer, relativeOption, parallelOption, randomOption]),
+    options,
+    optionExplanations,
     explanation: scaleIdentificationExplanation(scale, direction, relativeOption, parallelOption),
     image: null,
     notation: makeScaleNotation(scale, direction, clef, useKeySignature),
@@ -1170,6 +1319,11 @@ function makeScaleDegreeQuestion() {
   const degreeNames = ['Tonic', 'Supertonic', 'Mediant', 'Subdominant', 'Dominant', 'Submediant', 'Leading note'];
   const degree = Math.floor(Math.random() * 7);
   const note = notes[degree];
+  const options = shuffle([degreeNames[degree], ...shuffle(degreeNames.filter((name) => name !== degreeNames[degree])).slice(0, 3)]);
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== degreeNames[degree]).map((option) => {
+    const chosenDegree = degreeNames.indexOf(option);
+    return [option, `${option} is scale degree ${chosenDegree + 1} (${formatPitchName(notes[chosenDegree])}) in ${keyName}; the note shown is ${formatPitchName(note)}, scale degree ${degree + 1}, the ${degreeNames[degree].toLowerCase()}.`];
+  }));
   const clef = randomFrom(['treble', 'alto', 'bass']);
   const octave = randomFrom(SAFE_ROOT_OCTAVES[clef][note[0]]);
   return {
@@ -1180,7 +1334,8 @@ function makeScaleDegreeQuestion() {
     question: `What is the technical name of this note in ${keyName}?`,
     answer: degreeNames[degree],
     correct: degreeNames[degree],
-    options: shuffle([degreeNames[degree], ...shuffle(degreeNames.filter((name) => name !== degreeNames[degree])).slice(0, 3)]),
+    options,
+    optionExplanations,
     explanation: `Read the note as ${formatPitchName(note)} using the clef and key signature, then count scale notes from the tonic of ${keyName}: ${notes.map(formatPitchName).join(' – ')}. ${formatPitchName(note)} is degree ${degree + 1}, the ${degreeNames[degree].toLowerCase()}. A common mistake is counting from the note shown instead of from the tonic.`,
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/4\nK:${key}\nV:1 clef=${clef}\n${noteToAbc(scaleNoteWithAccidental(note, true, notes.filter((scaleNote) => scaleNote.length > 1).map((scaleNote) => scaleNote[0])), octave)}4`, alt: `Single note in ${clef} clef with the key signature of ${keyName}` },
@@ -1191,15 +1346,22 @@ function makeScaleDegreeQuestion() {
 function makeChromaticScaleQuestion() {
   const chromaticNotes = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C'];
   const notationNotes = chromaticNotes.map((note, index) => `${noteToAbc(note, index === chromaticNotes.length - 1 ? 5 : 4)}2`);
+  const correct = 'Chromatic scale';
+  const options = shuffle([correct, 'C major scale', 'C harmonic minor scale', 'C melodic minor scale']);
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== correct).map((option) => [
+    option,
+    `${option} is diatonic and uses a scale pattern with whole-tone steps. This passage moves by semitone through all 12 pitch steps, so it is a chromatic scale.`,
+  ]));
   return {
     id: `chromatic-scale-${Math.random().toString(36).slice(2, 8)}`,
     category: 'key-signatures',
     grade: CURRICULUM.questionFormGrades.chromaticScale,
     questionForm: 'chromatic-scale',
     question: 'Identify this scale.',
-    answer: 'Chromatic scale',
-    correct: 'Chromatic scale',
-    options: shuffle(['Chromatic scale', 'C major scale', 'C harmonic minor scale', 'C melodic minor scale']),
+    answer: correct,
+    correct,
+    options,
+    optionExplanations,
     explanation: 'Read from the first C to the next C: each of the 12 steps moves by one semitone and uses each pitch in order. A common mistake is skipping a natural half-step between E–F or B–C; these still occupy separate steps in the chromatic scale.',
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/8\nK:C\nV:1 clef=treble\n${notationNotes.join(' ')}`, alt: 'A sequence of notes spanning one octave' },

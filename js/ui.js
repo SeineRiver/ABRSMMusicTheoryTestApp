@@ -1,6 +1,6 @@
-import { testStats, categoryPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.4.0';
+import { testStats, categoryPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.4.1';
 import { categoryLabel, formatHistoryAnswer, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js';
-import { APP_VERSION } from './config.js';
+import { APP_VERSION } from './config.js?v=2.4.1';
 import { state } from './state.js';
 import {
   CURRICULUM,
@@ -16,7 +16,7 @@ import {
   formatRestAnswers,
   formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js?v=2.4.0';
+} from './quiz-engine.js?v=2.4.1';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -276,8 +276,9 @@ function renderQuestion() {
   answers.classList.toggle('notation-choice-answers', item.answerType === 'notation-choice');
   answers.classList.toggle('pitch-answers', item.category === 'pitches');
   answers.classList.toggle('tonic-triad-answers', item.answerType === 'tonic-triad');
-  answers.classList.toggle('time-signature-answers', item.category === 'time-signatures' && !item.answerType && item.questionForm !== 'irregular-division');
+  answers.classList.toggle('time-signature-answers', item.category === 'time-signatures' && !item.answerType && !['irregular-division', 'rhythm-grouping'].includes(item.questionForm));
   answers.classList.toggle('irregular-division-answers', item.questionForm === 'irregular-division');
+  answers.classList.toggle('rhythm-grouping-answers', item.questionForm === 'rhythm-grouping');
   answers.classList.toggle('time-classification-answers', item.answerType === 'time-classification');
   answers.classList.toggle('key-signature-answers', item.answerType === 'key-signature');
   answers.classList.toggle('scale-identification-answers', item.answerType === 'scale-identification');
@@ -327,7 +328,10 @@ function renderQuestion() {
     } else if (item.category === 'pitches') {
       button.classList.add('pitch-answer-option');
       button.innerHTML = `<strong>${letter}.</strong> ${option}`;
-    } else if (item.category === 'time-signatures' && !item.answerType) {
+    } else if (item.questionForm === 'rhythm-grouping') {
+      button.classList.add('rhythm-grouping-answer-option');
+      button.innerHTML = `<strong class="answer-choice-label">${letter}.</strong><span class="rhythm-grouping-label">${optionValue}</span>`;
+    } else if (item.category === 'time-signatures' && !item.answerType && item.questionForm !== 'irregular-division') {
       button.classList.add('time-signature-answer-option');
       button.innerHTML = `<strong class="answer-choice-label">${letter}.</strong>${timeSignatureMarkMarkup({ label: option })}`;
     } else {
@@ -361,14 +365,18 @@ function selectedKeySignatureModifiers(accidental, notes) {
 
 const TRIAD_STAFF_PITCHES = {
   treble: [
+    { letter: 'C', octave: 6 }, { letter: 'B', octave: 5 }, { letter: 'A', octave: 5 }, { letter: 'G', octave: 5 },
     { letter: 'F', octave: 5 }, { letter: 'E', octave: 5 }, { letter: 'D', octave: 5 },
     { letter: 'C', octave: 5 }, { letter: 'B', octave: 4 }, { letter: 'A', octave: 4 },
     { letter: 'G', octave: 4 }, { letter: 'F', octave: 4 }, { letter: 'E', octave: 4 },
+    { letter: 'D', octave: 4 }, { letter: 'C', octave: 4 }, { letter: 'B', octave: 3 }, { letter: 'A', octave: 3 },
   ],
   bass: [
+    { letter: 'E', octave: 4 }, { letter: 'D', octave: 4 }, { letter: 'C', octave: 4 }, { letter: 'B', octave: 3 },
     { letter: 'A', octave: 3 }, { letter: 'G', octave: 3 }, { letter: 'F', octave: 3 },
     { letter: 'E', octave: 3 }, { letter: 'D', octave: 3 }, { letter: 'C', octave: 3 },
     { letter: 'B', octave: 2 }, { letter: 'A', octave: 2 }, { letter: 'G', octave: 2 },
+    { letter: 'F', octave: 2 }, { letter: 'E', octave: 2 }, { letter: 'D', octave: 2 }, { letter: 'C', octave: 2 },
   ],
 };
 
@@ -419,6 +427,18 @@ function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, 
           line.setAttribute('d', `M ${values[0]} ${values[1]} L ${stableStaffEnd} ${values[3]} L ${stableStaffEnd} ${values[5]} L ${values[6]} ${values[7]} z`);
         });
       bounds = staff.getBBox();
+      // Reserve space for two ledger lines plus stems above and below the
+      // five-line staff. The hit targets and hover notes can then occupy those
+      // pitches without being clipped by the SVG viewport.
+      const viewBox = svg.viewBox?.baseVal;
+      const halfLineSpace = bounds.height / 8;
+      const topLedgerMargin = halfLineSpace * 5;
+      const bottomLedgerMargin = halfLineSpace * 12;
+      if (viewBox?.width && viewBox?.height) {
+        const viewTop = bounds.y - topLedgerMargin;
+        const viewBottom = bounds.y + bounds.height + bottomLedgerMargin;
+        svg.setAttribute('viewBox', `${viewBox.x} ${viewTop} ${viewBox.width} ${viewBottom - viewTop}`);
+      }
 
       const previousLayer = svg.querySelector('.triad-staff-hit-layer');
       previousLayer?.remove();
@@ -430,7 +450,6 @@ function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, 
       cursorPreview.setAttribute('pointer-events', 'none');
       const pitches = TRIAD_STAFF_PITCHES[clef] || TRIAD_STAFF_PITCHES.treble;
       const signaturePitches = TRIAD_SIGNATURE_PITCHES[clef] || TRIAD_SIGNATURE_PITCHES.treble;
-      const halfLineSpace = bounds.height / 8;
       // The key-signature input zone starts at the staff's left edge so it
       // visibly includes the clef as well as the accidental positions.
       const keyStart = bounds.x;
@@ -470,7 +489,7 @@ function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, 
         const local = point.matrixTransform(matrix.inverse());
         const isSignature = zone === 'signature';
         const sourcePitches = isSignature ? signaturePitches : pitches;
-        const firstCenter = bounds.y - (isSignature ? halfLineSpace : 0);
+        const firstCenter = bounds.y - (isSignature ? halfLineSpace : halfLineSpace * 4);
         const row = sourcePitches.indexOf(pitch);
         const centerY = firstCenter + Math.max(0, row) * halfLineSpace;
         cursorPreview.replaceChildren();
@@ -489,6 +508,17 @@ function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, 
           const note = document.createElementNS(svgNS, 'g');
           note.setAttribute('class', 'triad-cursor-note');
           const noteX = local.x - (halfLineSpace * 3);
+          const staffStep = Math.round((centerY - bounds.y) / halfLineSpace);
+          if ((staffStep < 0 || staffStep > 8) && staffStep % 2 === 0) {
+            const ledger = document.createElementNS(svgNS, 'line');
+            ledger.setAttribute('x1', String(noteX - halfLineSpace * 1.4));
+            ledger.setAttribute('x2', String(noteX + halfLineSpace * 1.4));
+            ledger.setAttribute('y1', String(centerY));
+            ledger.setAttribute('y2', String(centerY));
+            ledger.setAttribute('stroke', 'currentColor');
+            ledger.setAttribute('stroke-width', String(halfLineSpace * 0.14));
+            note.appendChild(ledger);
+          }
           const notehead = document.createElementNS(svgNS, 'ellipse');
           notehead.setAttribute('cx', String(noteX));
           notehead.setAttribute('cy', String(centerY));
@@ -546,7 +576,7 @@ function makeTriadPreviewNotation(mode, accidental, signatureNotes, selections, 
 
       const addPitchTargets = (zone, x, width) => {
         const zonePitches = zone === 'signature' ? signaturePitches : pitches;
-        const firstCenter = bounds.y - (zone === 'signature' ? halfLineSpace : 0);
+        const firstCenter = bounds.y - (zone === 'signature' ? halfLineSpace : halfLineSpace * 4);
         zonePitches.forEach((pitch, index) => {
           const centerY = firstCenter + (index * halfLineSpace);
           const target = document.createElementNS(svgNS, 'rect');
@@ -904,7 +934,7 @@ function renderTonicTriadAnswers(item) {
   instructions.className = 'triad-builder-instructions';
   instructions.textContent = item.triadMode === 'key-signature'
     ? 'Choose sharps or flats, then click positions in the left zone in the correct order. Use the right zone to enter the root, third, and fifth.'
-    : 'Click a staff line or space to add a note. Enter the root, third, and fifth in order. Click a note to select it, then choose an accidental.';
+    : 'Click a staff line, space, or position on either of the two ledger lines above or below to add a note. Enter the root, third, and fifth in order. Click a note to select it, then choose an accidental.';
   const noteTools = document.createElement('div');
   noteTools.className = 'triad-note-tools';
   const accidentals = document.createElement('div');

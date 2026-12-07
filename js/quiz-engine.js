@@ -461,17 +461,19 @@ function makeInstrumentTranspositionQuestion() {
 }
 
 function transposeClefOptions(melody, sourceClef, targetClef, octaveShift) {
-  const shifts = [octaveShift, 0, -octaveShift, octaveShift * 2];
+  const shifts = shuffle([octaveShift, 0, -octaveShift, octaveShift * 2]);
   const choices = {};
+  let correct;
   shifts.forEach((shift, index) => {
     const label = String.fromCharCode(65 + index);
+    if (shift === octaveShift) correct = label;
     const notes = melody.map((entry) => `${noteToAbc(entry.note, entry.octave + shift)}4`);
     choices[label] = {
       abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${targetClef}\n${notes.join(' ')}`,
       alt: `Melody transposed from ${sourceClef} to ${targetClef} clef`,
     };
   });
-  return choices;
+  return { choices, correct };
 }
 
 function makeClefTranspositionQuestion(maximumGrade) {
@@ -490,8 +492,7 @@ function makeClefTranspositionQuestion(maximumGrade) {
   const start = Math.floor(Math.random() * 4);
   const melody = Array.from({ length: 4 }, (_, index) => ({ note: scale[(start + index) % 7], octave: 4 + Math.floor((start + index) / 7) }));
   const sourceAbc = melody.map((entry) => `${noteToAbc(entry.note, entry.octave)}4`).join(' ');
-  const optionNotations = transposeClefOptions(melody, source, target, shift);
-  const correct = 'A';
+  const { choices: optionNotations, correct } = transposeClefOptions(melody, source, target, shift);
   const direction = shift < 0 ? 'one octave lower' : 'one octave higher';
   return {
     id: `clef-transposition-${source}-${target}-${key}-${Math.random().toString(36).slice(2, 8)}`,
@@ -609,7 +610,7 @@ function makeTriadInversionQuestion() {
     options: labels,
     explanation: `${answer} has ${formatPitchName(notes[inversion])} as its lowest note.`,
     image: null,
-    notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=treble\n${triadChordAbc(notes, inversion)}|`, alt: `${answer} ${functionChoice.name} triad in ${keyName}` },
+    notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=treble\n${triadChordAbc(notes, inversion)}|`, alt: `${functionChoice.name} triad in ${keyName}` },
     userAnswer: null,
   };
 }
@@ -635,7 +636,7 @@ function makeCadenceQuestion() {
     options: shuffle([type.name, ...types.filter((candidate) => candidate !== type).map((candidate) => candidate.name), 'Interrupted cadence']),
     explanation: type.explanation,
     image: null,
-    notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=treble\n${chordFor(type.degrees[0])}|${chordFor(type.degrees[1])}||`, alt: `${type.name} in ${keyName}` },
+    notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=treble\n${chordFor(type.degrees[0])}|${chordFor(type.degrees[1])}||`, alt: `Two-chord progression in ${keyName}` },
     userAnswer: null,
   };
 }
@@ -673,7 +674,7 @@ function makeCadenceChordChoiceQuestion() {
     options: shuffle(chordLabels),
     explanation: `The final melody note is ${formatPitchName(cadenceNote)}, which is ${cadence.degree === 1 ? 'the dominant' : 'the tonic'} in ${keyName}. A ${cadence.name} uses ${cadence.degree === 5 ? 'V–I' : cadence.degree === 4 ? 'IV–I' : 'I–V'}, so choose ${answer}. ${preceding} The note names in the chord are listed in the answer; build each triad by taking alternate notes from the key's scale.`,
     image: null,
-    notation: { abc: `X:1\nM:4/4\nL:1/8\nK:${key}\nV:1 clef=treble\n${abcNotes}|]`, alt: `Short ${keyName} melody ending on the tonic` },
+    notation: { abc: `X:1\nM:4/4\nL:1/8\nK:${key}\nV:1 clef=treble\n${abcNotes}|]`, alt: `Short melody in ${keyName}` },
     userAnswer: null,
   };
 }
@@ -917,22 +918,34 @@ function makeRhythmGroupingQuestion(maximumGrade) {
   const totalUnits = top * (8 / bottom);
   const noteDuration = example.groupUnit === 'quavers' ? '1' : '2';
   const noteCount = example.groupUnit === 'quavers' ? totalUnits : top;
-  const abc = `X:1\nM:${example.signature}\nL:1/8\nK:C\nV:1 clef=treble\n${Array.from({ length: noteCount }, (_, index) => `${noteToAbc(['C', 'D', 'E', 'F', 'G', 'A', 'B'][index % 7], 4)}${noteDuration}`).join('')}|]`;
+  let noteIndex = 0;
+  const groupedNotes = example.correct.map((groupSize) => {
+    const notes = Array.from({ length: groupSize }, (_, positionInGroup) => {
+      const accent = example.groupUnit === 'crotchets' && positionInGroup === 0 ? '!accent!' : '';
+      const note = `${accent}${noteToAbc(['C', 'D', 'E', 'F', 'G', 'A', 'B'][noteIndex % 7], 4)}${noteDuration}`;
+      noteIndex += 1;
+      return note;
+    });
+    // ABC spaces separate beam groups. Accents provide the same visual cue
+    // where crotchets cannot be beamed.
+    return notes.join('');
+  }).join(' ');
   const label = (groups) => `${groups.join(' + ')} ${example.groupUnit}`;
   const answer = label(example.correct);
   const options = [answer, ...example.distractors.map(label)];
+  const groupingCue = example.groupUnit === 'crotchets' ? 'accents' : 'beaming';
   return {
     id: `rhythm-grouping-${example.signature}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'time-signatures',
     questionForm: 'rhythm-grouping',
     grade: example.signature === '4/4' || example.signature === '6/8' ? 3 : example.signature === '6/4' ? 4 : 5,
-    question: `Which grouping correctly beams the notes in this ${example.signature} bar?`,
+    question: `What beat grouping is shown by the ${groupingCue} in this ${example.signature} bar?`,
     answer,
     correct: answer,
     options: shuffle(options),
-    explanation: `${example.signature} groups as ${answer}. Count the notes in each beat group, then check they add to ${noteCount} ${example.groupUnit}. The other choices split beats across group boundaries or combine notes from separate beats; correct beaming follows the meter's beat pattern.`,
+    explanation: `The ${groupingCue} show ${answer}. Count the ${example.groupUnit} in each group; together they make ${noteCount} ${example.groupUnit} in the bar. Other groupings can also be used in this meter, but they are not the grouping shown here.`,
     image: null,
-    notation: { abc, alt: `One bar of ${example.signature} with equal notes for identifying beat grouping` },
+    notation: { abc: `X:1\nM:${example.signature}\nL:1/8\nK:C\nV:1 clef=treble\n${groupedNotes}|]`, alt: `One bar of ${example.signature} with beat groups marked by ${groupingCue}` },
     userAnswer: null,
   };
 }
@@ -953,7 +966,7 @@ function makeIrregularDivisionQuestion() {
     options: shuffle([example.name, ...['Duplet', 'Triplet', 'Quintuplet', 'Septuplet'].filter((name) => name !== example.name).slice(0, 3)]),
     explanation: example.explanation,
     image: null,
-    notation: { abc: example.abc, alt: example.name },
+    notation: { abc: example.abc, alt: 'Bar showing an irregular rhythmic division' },
     userAnswer: null,
   };
 }

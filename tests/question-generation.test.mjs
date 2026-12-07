@@ -93,6 +93,8 @@ test('applied clef, rhythm-grouping, and cadence-chord question types are genera
     .filter((question) => question.questionForm === 'cadence-chord-choice');
 
   assert.ok(clefQuestions.length, 'Grade 3 pitch tests should include clef transposition');
+  assert.ok(new Set(clefQuestions.map((question) => question.correct)).size > 1,
+    'clef transposition should not always put the correct notation in option A');
   assert.ok(rhythmQuestions.some((question) => question.grade === 3));
   assert.ok(rhythmQuestions.some((question) => question.grade === 4));
   assert.ok(rhythmQuestions.some((question) => question.grade === 5));

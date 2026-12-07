@@ -138,6 +138,7 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 .answers { display: grid; gap: 12px; }
 .answers.interval-answers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .answers.pitch-answers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.answers.notation-choice-answers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .answers.time-signature-answers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .answers.irregular-division-answers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .answers.time-classification-answers { grid-template-columns: repeat(2, minmax(0, 1fr)); }

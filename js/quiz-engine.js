@@ -341,6 +341,34 @@ function formatPitchName(note) {
     .replaceAll('#', '♯').replaceAll('b', '♭');
 }
 
+function clefReference(clef) {
+  return ({
+    treble: 'G4 sits on the second line from the bottom',
+    bass: 'F3 sits on the second line from the top',
+    alto: 'middle C4 sits on the middle line',
+    tenor: 'middle C4 sits on the second line from the top',
+  })[clef];
+}
+
+function scaleStepPattern(type, direction) {
+  if (type === 'major') return 'tone, tone, semitone, tone, tone, tone, semitone';
+  if (type === 'harmonic-minor') return 'tone, semitone, tone, tone, semitone, augmented second, semitone';
+  return direction === 'ascending'
+    ? 'tone, semitone, tone, tone, tone, tone, semitone'
+    : 'tone, tone, semitone, tone, tone, semitone, tone';
+}
+
+function scaleIdentificationExplanation(scale, direction, relativeOption, parallelOption) {
+  const alteration = scale.type === 'harmonic-minor'
+    ? 'Raise the 7th note to create the leading note.'
+    : scale.type === 'melodic-minor'
+      ? direction === 'ascending'
+        ? 'Raise the 6th and 7th notes when ascending; melodic minor descends in its natural form.'
+        : 'This descending melodic minor uses the natural-minor form; the 6th and 7th are not raised.'
+      : 'Check for the major scale semitones between degrees 3–4 and 7–8.';
+  return `Check the steps in order: ${scaleStepPattern(scale.type, direction)}. ${alteration} This identifies ${scale.answer}. Its relative key is ${relativeOption} (same key signature); its parallel key is ${parallelOption} (same tonic). A common mix-up is confusing relative keys, which share a signature, with parallel keys, which share a tonic.`;
+}
+
 function makePitchQuestion() {
   // Excluding C major/A minor ensures every pitch question has a visible key signature.
   const template = randomFrom(SCALE_TEMPLATES.slice(1));
@@ -366,7 +394,7 @@ function makePitchQuestion() {
     answer: correct,
     correct,
     options: shuffle([correct, ...distractors.map(formatPitchName)]),
-    explanation: `${correct} is shown in ${clef} clef with the key signature of ${scaleName}.`,
+    explanation: `First use the ${clef} clef: ${clefReference(clef)}. Count line or space steps from that reference to the notehead, then apply the ${scaleName} key signature. The note is ${correct}. A common error is reading the right staff position but forgetting its key-signature accidental, or shifting to a neighboring line or space.`,
     image: null,
     notation: {
       abc: `X:1\nM:none\nL:1/4\nK:${key}\nV:1 clef=${clef}\n${noteToAbc(scaleNoteWithAccidental(note, true, signatureNotes), octave)}4`,
@@ -428,6 +456,57 @@ function makeInstrumentTranspositionQuestion() {
       : `Transpose from concert pitch in the opposite direction: ${example.concert} becomes written ${example.written} for an ${example.instrument}.`,
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/4\nK:${sourceAbcKey}\nV:1 clef=treble\nC D E G|`, alt: `Short melody in ${sourceKey}` },
+    userAnswer: null,
+  };
+}
+
+function transposeClefOptions(melody, sourceClef, targetClef, octaveShift) {
+  const shifts = [octaveShift, 0, -octaveShift, octaveShift * 2];
+  const choices = {};
+  shifts.forEach((shift, index) => {
+    const label = String.fromCharCode(65 + index);
+    const notes = melody.map((entry) => `${noteToAbc(entry.note, entry.octave + shift)}4`);
+    choices[label] = {
+      abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${targetClef}\n${notes.join(' ')}`,
+      alt: `Melody transposed from ${sourceClef} to ${targetClef} clef`,
+    };
+  });
+  return choices;
+}
+
+function makeClefTranspositionQuestion(maximumGrade) {
+  const configurations = maximumGrade < 4
+    ? [{ source: 'treble', target: 'bass', grade: 3, shift: -1 }, { source: 'bass', target: 'treble', grade: 3, shift: 1 }]
+    : maximumGrade < 5
+      ? [{ source: 'treble', target: 'alto', grade: 4, shift: -1 }, { source: 'bass', target: 'alto', grade: 4, shift: -1 }, { source: 'alto', target: 'treble', grade: 4, shift: 1 }, { source: 'alto', target: 'bass', grade: 4, shift: 1 }]
+      : [
+        ...['treble', 'alto', 'tenor', 'bass'].flatMap((source) => ['treble', 'alto', 'tenor', 'bass']
+          .filter((target) => target !== source)
+          .map((target) => ({ source, target, grade: 5, shift: ['treble', 'alto'].includes(source) ? -1 : 1 }))),
+      ];
+  const { source, target, grade, shift } = randomFrom(configurations);
+  const template = randomFrom(SCALE_TEMPLATES.filter(({ major }) => CURRICULUM.keyGrades[major[0]] <= maximumGrade));
+  const [keyName, key, scale] = template.major;
+  const start = Math.floor(Math.random() * 4);
+  const melody = Array.from({ length: 4 }, (_, index) => ({ note: scale[(start + index) % 7], octave: 4 + Math.floor((start + index) / 7) }));
+  const sourceAbc = melody.map((entry) => `${noteToAbc(entry.note, entry.octave)}4`).join(' ');
+  const optionNotations = transposeClefOptions(melody, source, target, shift);
+  const correct = 'A';
+  const direction = shift < 0 ? 'one octave lower' : 'one octave higher';
+  return {
+    id: `clef-transposition-${source}-${target}-${key}-${Math.random().toString(36).slice(2, 8)}`,
+    category: 'pitches',
+    questionForm: 'clef-transposition',
+    grade,
+    answerType: 'notation-choice',
+    question: `Transpose this melody ${direction} into ${target} clef. It is written in ${keyName}.`,
+    answer: correct,
+    correct,
+    options: Object.keys(optionNotations),
+    optionNotations,
+    explanation: `Keep the note letters and accidentals from ${keyName}, change the clef to ${target}, then move every note ${direction}. The correct transcription is A. A common mistake is changing the clef but leaving the notes at the same octave, or moving them in the opposite direction.`,
+    image: null,
+    notation: { abc: `X:1\nM:none\nL:1/4\nK:${key}\nV:1 clef=${source}\n${sourceAbc}`, alt: `Four-note melody in ${source} clef, ${keyName}` },
     userAnswer: null,
   };
 }
@@ -561,6 +640,44 @@ function makeCadenceQuestion() {
   };
 }
 
+function makeCadenceChordChoiceQuestion() {
+  const template = randomFrom(SCALE_TEMPLATES.filter(({ major }) => ['C major', 'G major', 'D major', 'F major'].includes(major[0])));
+  const [keyName, key, notes] = template.major;
+  const cadence = randomFrom([
+    { name: 'perfect cadence', degree: 5, chord: 'Dominant (V)', resolution: 'to the tonic (I)' },
+    { name: 'plagal cadence', degree: 4, chord: 'Subdominant (IV)', resolution: 'to the tonic (I)' },
+    { name: 'imperfect cadence', degree: 1, chord: 'Tonic (I)', resolution: 'to the dominant (V)' },
+  ]);
+  const triad = (degree) => [0, 2, 4].map((offset) => notes[(degree - 1 + offset) % 7]);
+  const chordLabels = [
+    `Tonic (I): ${triad(1).map(formatPitchName).join(', ')}`,
+    `Supertonic (ii): ${triad(2).map(formatPitchName).join(', ')}`,
+    `Subdominant (IV): ${triad(4).map(formatPitchName).join(', ')}`,
+    `Dominant (V): ${triad(5).map(formatPitchName).join(', ')}`,
+  ];
+  const answer = chordLabels.find((label) => label.startsWith(cadence.chord));
+  const cadenceNote = cadence.degree === 1 ? notes[4] : notes[0];
+  const melody = [notes[0], notes[1], notes[2], notes[4], notes[3], notes[2], notes[1], cadenceNote];
+  const abcNotes = melody.map((note, index) => `${noteToAbc(note, index > 3 ? 5 : 4)}2`).join(' ');
+  const preceding = cadence.degree === 5 ? 'The dominant chord contains scale degree 7, which leads up to the tonic.'
+    : cadence.degree === 4 ? 'The subdominant moves naturally toward the tonic at the end of a plagal cadence.'
+      : 'An imperfect cadence ends on the dominant, so the chord before it is the tonic.';
+  return {
+    id: `cadence-chord-${key}-${cadence.degree}-${Math.random().toString(36).slice(2, 8)}`,
+    category: 'tonic-triads',
+    questionForm: 'cadence-chord-choice',
+    grade: 5,
+    question: `Which chord would form a ${cadence.name} (${cadence.resolution}) with the final note of this ${keyName} melody?`,
+    answer,
+    correct: answer,
+    options: shuffle(chordLabels),
+    explanation: `The final melody note is ${formatPitchName(cadenceNote)}, which is ${cadence.degree === 1 ? 'the dominant' : 'the tonic'} in ${keyName}. A ${cadence.name} uses ${cadence.degree === 5 ? 'V–I' : cadence.degree === 4 ? 'IV–I' : 'I–V'}, so choose ${answer}. ${preceding} The note names in the chord are listed in the answer; build each triad by taking alternate notes from the key's scale.`,
+    image: null,
+    notation: { abc: `X:1\nM:4/4\nL:1/8\nK:${key}\nV:1 clef=treble\n${abcNotes}|]`, alt: `Short ${keyName} melody ending on the tonic` },
+    userAnswer: null,
+  };
+}
+
 function getTimeSignatureGroups(signature) {
   const irregularGroupings = {
     '5/4': [[16, 24], [24, 16]],
@@ -684,10 +801,10 @@ function makeTimeSignatureQuestion() {
     correct: signature.label,
     options: shuffle(options),
     explanation: signature.top === 5 || signature.top === 7
-      ? `${signature.label} is irregular: the notes are grouped into beats of two and three${signature.top === 7 ? ', with one additional group of two' : ''}.`
+      ? `${signature.label} is irregular: its beats group in twos and threes${signature.top === 7 ? ', with one extra group of two' : ''}. Read the grouping across each bar, then match the total to the numerator. Do not assume the beats are all the same length.`
       : compound
-      ? `${signature.label} has ${signature.top / 3} main beats, each grouped as three quavers.`
-      : `${signature.label} has ${signature.top} beats in each bar, with a ${signature.bottom} note receiving one beat.`,
+      ? `${signature.label} has ${signature.top / 3} main beats, each grouping three ${signature.bottom === 8 ? 'quavers into a dotted crotchet' : 'crotchets into a dotted minim'}. Count the groups rather than treating every denominator note as a main beat; this is compound meter.`
+      : `${signature.label}: the top number gives ${signature.top} beats per bar, and the bottom number means a ${signature.bottom === 4 ? 'crotchet' : signature.bottom === 2 ? 'minim' : 'quaver'} gets one beat. Add the note values in one bar to check the total. A common mistake is treating the top number as the note value; it counts beats.`,
     image: null,
     notation,
     userAnswer: null,
@@ -715,7 +832,11 @@ function makeTimeSignatureClassificationQuestion() {
     answer: correct,
     correct,
     options: shuffle([correct, ...shuffle(TIME_SIGNATURE_CLASSES.filter((option) => option !== correct)).slice(0, 3)]),
-    explanation: `${signature.label} is ${correct.toLowerCase()}.`,
+    explanation: `${signature.label} is ${correct.toLowerCase()}. ${signature.top === 5 || signature.top === 7
+      ? `Its ${signature.top} beats are grouped in twos and threes${signature.top === 7 ? ', with one extra group of two' : ''}.`
+      : signature.top > 3 && signature.top % 3 === 0
+        ? `The numerator is greater than three and divisible by three, so the beats group in threes: ${signature.top / 3} main beats. That makes the meter compound.`
+        : `The beat divides into two equal parts, so the meter is simple; ${signature.top} beats make it ${correct.toLowerCase().replace('simple ', '')}.`} A common mistake is calling any signature with a large numerator compound; check how each beat divides.`,
     image: null,
     notation: null,
     timeSignaturePrompt: signature,
@@ -729,35 +850,35 @@ function makeAdvancedRhythmQuestion() {
       answer: 'A minim + a crotchet + a quaver (7 quavers)',
       question: 'What value is this note?',
       abc: 'X:1\nM:none\nL:1/8\nK:C\nV:1 clef=treble\nC7',
-      explanation: 'A double-dotted minim lasts seven quavers: a minim plus a crotchet and a quaver.',
+      explanation: 'A minim is 4 quavers. The first dot adds half its value (2 quavers); the second adds half of that (1 more). Total: 4 + 2 + 1 = 7 quavers. The 6-quaver distractor counts only one dot; 5 misses the second dot; 8 treats it as two minims.',
       options: ['A minim + a crotchet + a quaver (7 quavers)', 'A minim + a crotchet (6 quavers)', 'A minim + a quaver (5 quavers)', 'Two minims (8 quavers)'],
     },
     {
       answer: 'Duplet',
       question: 'What rhythmic grouping is shown?',
       abc: 'X:1\nM:6/8\nL:1/8\nK:C\nV:1 clef=treble\n(2CD EFG',
-      explanation: 'A duplet fits two equal notes into the time normally occupied by three of the same value.',
+      explanation: 'The bracketed 2 means two equal notes fit into the time normally occupied by three notes of that value. A triplet does the reverse comparison: three notes fit into the time of two. Count the notes inside the bracket, not the total notes in the bar.',
       options: ['Duplet', 'Triplet', 'Double-dotted rhythm', 'Syncopation'],
     },
     {
       answer: 'A minim rest + a crotchet rest + a quaver rest (7 quavers)',
       question: 'What value is this rest?',
       abc: 'X:1\nM:none\nL:1/8\nK:C\nV:1 clef=bass\nz7',
-      explanation: 'A double-dotted minim rest lasts seven quavers: a minim plus a crotchet and a quaver.',
+      explanation: 'A minim rest is 4 quavers. Its first dot adds 2 and its second adds 1, so it lasts 4 + 2 + 1 = 7 quavers. The 6-quaver distractor counts only one dot; 5 misses the second dot; 8 treats it as two minims.',
       options: ['A minim rest + a crotchet rest + a quaver rest (7 quavers)', 'A minim rest + a crotchet rest (6 quavers)', 'A minim rest + a quaver rest (5 quavers)', 'Two minim rests (8 quavers)'],
     },
     {
       answer: 'Two semibreves (8 crotchets)',
       question: 'What value is this note?',
       abc: 'X:1\nM:4/2\nL:1/8\nK:C\nV:1 clef=treble\nC16||',
-      explanation: 'A breve note lasts for two semibreves, which is eight crotchets.',
+      explanation: 'A breve lasts for two semibreves. Each semibreve is four crotchets, so the breve is 2 × 4 = 8 crotchets. One semibreve is half the value; three minims total only 6 crotchets.',
       options: ['Two semibreves (8 crotchets)', 'One semibreve (4 crotchets)', 'One minim (2 crotchets)', 'Three minims (6 crotchets)'],
     },
     {
       answer: 'Two semibreves (8 crotchets)',
       question: 'What value is this rest?',
       abc: 'X:1\nM:4/2\nL:1/8\nK:C\nV:1 clef=treble\nz16||',
-      explanation: 'A breve rest lasts for two semibreves.',
+      explanation: 'A breve rest lasts for two semibreves, or eight crotchets. One semibreve is half as long; three minims add up to six crotchets.',
       options: ['Two semibreves (8 crotchets)', 'One semibreve (4 crotchets)', 'One minim (2 crotchets)', 'Three minims (6 crotchets)'],
     },
   ];
@@ -775,6 +896,43 @@ function makeAdvancedRhythmQuestion() {
     explanation: example.explanation,
     image: null,
     notation: { abc: example.abc, alt: example.answer },
+    userAnswer: null,
+  };
+}
+
+function makeRhythmGroupingQuestion(maximumGrade) {
+  const examples = maximumGrade >= 5
+    ? [
+      { signature: '5/8', groupUnit: 'quavers', correct: [2, 3], distractors: [[3, 2], [1, 2, 2], [2, 2, 1]] },
+      { signature: '7/8', groupUnit: 'quavers', correct: [2, 2, 3], distractors: [[3, 2, 2], [2, 3, 2], [4, 3]] },
+    ]
+    : maximumGrade >= 4
+      ? [{ signature: '6/4', groupUnit: 'crotchets', correct: [3, 3], distractors: [[2, 2, 2], [4, 2], [2, 4]] }]
+      : [
+        { signature: '4/4', groupUnit: 'quavers', correct: [2, 2, 2, 2], distractors: [[4, 4], [3, 3, 2], [2, 3, 3]] },
+        { signature: '6/8', groupUnit: 'quavers', correct: [3, 3], distractors: [[2, 2, 2], [2, 4], [4, 2]] },
+      ];
+  const example = randomFrom(examples);
+  const [top, bottom] = example.signature.split('/').map(Number);
+  const totalUnits = top * (8 / bottom);
+  const noteDuration = example.groupUnit === 'quavers' ? '1' : '2';
+  const noteCount = example.groupUnit === 'quavers' ? totalUnits : top;
+  const abc = `X:1\nM:${example.signature}\nL:1/8\nK:C\nV:1 clef=treble\n${Array.from({ length: noteCount }, (_, index) => `${noteToAbc(['C', 'D', 'E', 'F', 'G', 'A', 'B'][index % 7], 4)}${noteDuration}`).join('')}|]`;
+  const label = (groups) => `${groups.join(' + ')} ${example.groupUnit}`;
+  const answer = label(example.correct);
+  const options = [answer, ...example.distractors.map(label)];
+  return {
+    id: `rhythm-grouping-${example.signature}-${Math.random().toString(36).slice(2, 8)}`,
+    category: 'time-signatures',
+    questionForm: 'rhythm-grouping',
+    grade: example.signature === '4/4' || example.signature === '6/8' ? 3 : example.signature === '6/4' ? 4 : 5,
+    question: `Which grouping correctly beams the notes in this ${example.signature} bar?`,
+    answer,
+    correct: answer,
+    options: shuffle(options),
+    explanation: `${example.signature} groups as ${answer}. Count the notes in each beat group, then check they add to ${noteCount} ${example.groupUnit}. The other choices split beats across group boundaries or combine notes from separate beats; correct beaming follows the meter's beat pattern.`,
+    image: null,
+    notation: { abc, alt: `One bar of ${example.signature} with equal notes for identifying beat grouping` },
     userAnswer: null,
   };
 }
@@ -837,7 +995,7 @@ function makeRestIdentificationQuestion() {
     answer: correct,
     correct,
     options: [],
-    explanation: rests.map((rest, index) => `Rest ${index + 1} is a ${restAnswerLabel(rest)}.`).join(' '),
+    explanation: `${rests.map((rest, index) => `For blank ${index + 1}, use the surrounding beat grouping, then count its duration: ${restAnswerLabel(rest)}.`).join(' ')} A common mistake is counting only the visible notes across the whole bar; keep each blank in its beat group, and include any dot as half the note's undotted value.`,
     image: null,
     notation: {
       abc: `X:1\nM:${signature.label}\nL:1/8\nK:C\nV:1 clef=${clef}\n${abcBars.join('|')}||`,
@@ -881,7 +1039,9 @@ function makeKeySignatureQuestion() {
     answer: correct,
     correct,
     options: [],
-    explanation: `${signature.key} has ${formatKeySignatureAnswer(correct).toLowerCase()}.`,
+    explanation: signature.accidental === 'none'
+      ? `${signature.key} has no sharps or flats. Start from C major/A minor, which has an empty key signature.`
+      : `${signature.key} has ${formatKeySignatureAnswer(correct).toLowerCase()}. Add them in the standard ${signature.accidental} order (${(signature.accidental === 'sharp' ? KEY_SIGNATURE_ORDERS.sharp : KEY_SIGNATURE_ORDERS.flat).join(', ')}), stopping after ${signature.notes.length}. A common mistake is selecting the right number of accidentals in the wrong order or adding them to the wrong note letters.`,
     image: null,
     notation: null,
     userAnswer: null,
@@ -977,7 +1137,7 @@ function makeScaleQuestion() {
     answer: scale.answer,
     correct: scale.answer,
     options: shuffle([scale.answer, relativeOption, parallelOption, randomOption]),
-    explanation: `${scale.answer} is shown ${direction}. Its relative key is ${relativeOption}; its parallel key has the same tonic, ${parallelOption}.`,
+    explanation: scaleIdentificationExplanation(scale, direction, relativeOption, parallelOption),
     image: null,
     notation: makeScaleNotation(scale, direction, clef, useKeySignature),
     userAnswer: null,
@@ -1001,7 +1161,7 @@ function makeScaleDegreeQuestion() {
     answer: degreeNames[degree],
     correct: degreeNames[degree],
     options: shuffle([degreeNames[degree], ...shuffle(degreeNames.filter((name) => name !== degreeNames[degree])).slice(0, 3)]),
-    explanation: `${formatPitchName(note)} is the ${degreeNames[degree].toLowerCase()} of ${keyName}.`,
+    explanation: `Read the note as ${formatPitchName(note)} using the clef and key signature, then count scale notes from the tonic of ${keyName}: ${notes.map(formatPitchName).join(' – ')}. ${formatPitchName(note)} is degree ${degree + 1}, the ${degreeNames[degree].toLowerCase()}. A common mistake is counting from the note shown instead of from the tonic.`,
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/4\nK:${key}\nV:1 clef=${clef}\n${noteToAbc(scaleNoteWithAccidental(note, true, notes.filter((scaleNote) => scaleNote.length > 1).map((scaleNote) => scaleNote[0])), octave)}4`, alt: `${formatPitchName(note)} in ${keyName}` },
     userAnswer: null,
@@ -1020,7 +1180,7 @@ function makeChromaticScaleQuestion() {
     answer: 'Chromatic scale',
     correct: 'Chromatic scale',
     options: shuffle(['Chromatic scale', 'C major scale', 'C harmonic minor scale', 'C melodic minor scale']),
-    explanation: 'A chromatic scale moves by semitone throughout, using every pitch between the starting note and its octave.',
+    explanation: 'Read from the first C to the next C: each of the 12 steps moves by one semitone and uses each pitch in order. A common mistake is skipping a natural half-step between E–F or B–C; these still occupy separate steps in the chromatic scale.',
     image: null,
     notation: { abc: `X:1\nM:none\nL:1/8\nK:C\nV:1 clef=treble\n${notationNotes.join(' ')}`, alt: 'Ascending chromatic scale' },
     userAnswer: null,
@@ -1112,7 +1272,8 @@ function createIntervalsTest(questionCount, maximumGrade) {
 }
 
 function createPitchesTest(questionCount, maximumGrade) {
-  const makers = [makePitchQuestion, makePitchQuestion, makeEnharmonicQuestion, makeInstrumentTranspositionQuestion];
+  const makers = [makePitchQuestion, makePitchQuestion, makeEnharmonicQuestion, makeInstrumentTranspositionQuestion,
+    () => makeClefTranspositionQuestion(maximumGrade)];
   return selectQuestionsByGrade(runtimeQuestionPool(() => randomFrom(makers)(), questionCount), questionCount, maximumGrade);
 }
 
@@ -1123,12 +1284,14 @@ function createTonicTriadsTest(questionCount, maximumGrade) {
     () => makeTonicTriadQuestion(2),
     makeTriadInversionQuestion,
     makeCadenceQuestion,
+    makeCadenceChordChoiceQuestion,
   ];
   return selectQuestionsByGrade(runtimeQuestionPool(() => randomFrom(makers)(), questionCount), questionCount, maximumGrade);
 }
 
 function createTimeSignaturesTest(questionCount, maximumGrade) {
-  const makers = [makeTimeSignatureQuestion, makeRestIdentificationQuestion, makeTimeSignatureClassificationQuestion, makeAdvancedRhythmQuestion, makeIrregularDivisionQuestion];
+  const makers = [makeTimeSignatureQuestion, makeRestIdentificationQuestion, makeTimeSignatureClassificationQuestion,
+    makeAdvancedRhythmQuestion, makeIrregularDivisionQuestion, () => makeRhythmGroupingQuestion(maximumGrade)];
   const candidates = runtimeQuestionPool(() => randomFrom(makers)(), questionCount);
   return selectQuestionsByGrade(candidates, questionCount, maximumGrade);
 }

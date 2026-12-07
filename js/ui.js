@@ -1,4 +1,4 @@
-import { testStats, categoryPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.3.2';
+import { testStats, categoryPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.4.0';
 import { categoryLabel, formatHistoryAnswer, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js';
 import { APP_VERSION } from './config.js';
 import { state } from './state.js';
@@ -16,7 +16,7 @@ import {
   formatRestAnswers,
   formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js?v=2.3.2';
+} from './quiz-engine.js?v=2.4.0';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -127,7 +127,7 @@ function openSettings() {
   if (!$('settings-screen')) return;
   settingsReturnScreen = visibleScreen();
   settingsChanged = false;
-  stopQuestionTimer();
+  stopQuestionTimer(true);
   syncSettingsControls();
   showScreen('settings');
 }
@@ -140,10 +140,15 @@ function closeSettings() {
   }
   showScreen(settingsReturnScreen);
   renderActiveHistoryView();
-  if (settingsReturnScreen === 'test' && !state.locked) startQuestionTimer();
+  if (settingsReturnScreen === 'test' && !state.locked) startQuestionTimer(true);
 }
 
-function stopQuestionTimer() {
+function stopQuestionTimer(preserveRemaining = false) {
+  if (preserveRemaining && state.timerDeadline !== null) {
+    state.timerRemainingMs = Math.max(0, state.timerDeadline - Date.now());
+  } else if (!preserveRemaining) {
+    state.timerRemainingMs = null;
+  }
   if (state.timerId !== null) window.clearInterval(state.timerId);
   state.timerId = null;
   state.timerDeadline = null;
@@ -155,12 +160,19 @@ function updateQuestionTimer(remaining) {
   timer.classList.toggle('urgent', remaining <= 5);
 }
 
-function startQuestionTimer() {
-  stopQuestionTimer();
+function startQuestionTimer(resumeRemaining = false) {
+  stopQuestionTimer(resumeRemaining);
   const timer = $('question-timer');
   timer.classList.toggle('hidden', !state.timerEnabled);
-  if (!state.timerEnabled) return;
-  state.timerDeadline = Date.now() + state.timePerQuestion * 1000;
+  if (!state.timerEnabled) {
+    state.timerRemainingMs = null;
+    return;
+  }
+  const remainingMs = resumeRemaining && state.timerRemainingMs !== null
+    ? state.timerRemainingMs
+    : state.timePerQuestion * 1000;
+  state.timerRemainingMs = null;
+  state.timerDeadline = Date.now() + remainingMs;
   const tick = () => {
     const remaining = Math.max(0, Math.ceil((state.timerDeadline - Date.now()) / 1000));
     updateQuestionTimer(remaining);
@@ -261,6 +273,7 @@ function renderQuestion() {
   answers.innerHTML = '';
   answers.classList.remove('correct', 'incorrect');
   answers.classList.toggle('interval-answers', item.category === 'intervals');
+  answers.classList.toggle('notation-choice-answers', item.answerType === 'notation-choice');
   answers.classList.toggle('pitch-answers', item.category === 'pitches');
   answers.classList.toggle('tonic-triad-answers', item.answerType === 'tonic-triad');
   answers.classList.toggle('time-signature-answers', item.category === 'time-signatures' && !item.answerType && item.questionForm !== 'irregular-division');
@@ -303,7 +316,11 @@ function renderQuestion() {
     button.setAttribute('aria-label', `Option ${letter}: ${optionValue}`);
     // Measure notation only after its button has joined the answer grid.
     answers.appendChild(button);
-    if (item.category === 'intervals' && item.answerType !== 'interval-identification') {
+    if (item.answerType === 'notation-choice') {
+      button.classList.add('interval-answer-option');
+      button.innerHTML = `<strong class="answer-choice-label">${letter}.</strong><div class="answer-notation" role="img"></div>`;
+      renderNotation(button.querySelector('.answer-notation'), item.optionNotations[option], 240);
+    } else if (item.category === 'intervals' && item.answerType !== 'interval-identification') {
       button.classList.add('interval-answer-option');
       button.innerHTML = `<strong class="answer-choice-label">${letter}.</strong><div class="answer-notation" role="img"></div>`;
       renderNotation(button.querySelector('.answer-notation'), makeIntervalOptionNotation(item, option), 240);
@@ -816,7 +833,7 @@ function openHistoryView(view) {
   if (!$(`${view}-screen`)) return;
   const previous = visibleScreen();
   if (['test', 'result', 'settings'].includes(previous)) historyReturnScreen = previous;
-  stopQuestionTimer();
+  stopQuestionTimer(true);
   showScreen(view);
   renderActiveHistoryView();
   if (authState.idToken || window.ABRSM_HISTORY_USER_ID) {
@@ -835,7 +852,7 @@ function openHistoryView(view) {
 
 function closeHistoryView() {
   showScreen(historyReturnScreen);
-  if (historyReturnScreen === 'test' && !state.locked) startQuestionTimer();
+  if (historyReturnScreen === 'test' && !state.locked) startQuestionTimer(true);
 }
 
 function createCategoryPractice(category) {

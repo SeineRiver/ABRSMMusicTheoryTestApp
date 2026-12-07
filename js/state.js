@@ -12,6 +12,7 @@ export const state = {
   questionCount: 15,
   timerId: null,
   timerDeadline: null,
+  timerRemainingMs: null,
   sessionId: null,
   sessionStartedAt: null,
   sessionCompleted: false,

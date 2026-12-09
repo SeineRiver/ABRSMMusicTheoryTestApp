@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="ABRSM Grade 1–5 music theory quiz, including terms, signs, notation, and intervals." />
     <title>Music Theory Quiz</title>
-    <link rel="stylesheet" href="styles.css?v=2.6.0" />
+    <link rel="stylesheet" href="styles.css?v=2.7.0" />
     <script src="interval-matrix.js" defer></script>
     <script src="vendor/abcjs-basic-min.js" defer></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script>
       window.ABRSM_HISTORY_API_URL = 'https://api.abrsm.huynq.me/api/v1/history/sync';
     </script>
-    <script type="module" src="app.js?v=2.6.0"></script>
+    <script type="module" src="app.js?v=2.7.0"></script>
   </head>
   <body>
     <main class="app-shell">
@@ -113,6 +113,7 @@
           <h2 id="needs-practice-title">Needs practice</h2>
           <p>Skills are ranked by accuracy so you can focus on the areas that need the most work.</p>
         </div>
+        <p id="needs-practice-status" class="stats-sync-status" role="status"></p>
         <div id="needs-practice-list" class="history-list"></div>
       </section>
 
@@ -128,6 +129,12 @@
           <h3 id="stats-summary-title" class="stats-section-title">By category and question type</h3>
           <p class="stats-type-note">Type totals include unanswered questions in new tests. Older test history counts recorded answers only.</p>
           <div id="stats-category-summary" class="stats-category-summary"></div>
+        </section>
+        <section id="stats-misconceptions-section" class="stats-misconceptions-section" aria-labelledby="stats-misconceptions-title">
+          <h3 id="stats-misconceptions-title" class="stats-section-title">Recurring mistake patterns</h3>
+          <p class="stats-type-note">Patterns are based on wrong answers to different questions in your latest 10 sessions per category.</p>
+          <p id="stats-misconceptions-status" class="misconception-empty" role="status"></p>
+          <div id="stats-misconceptions" class="stats-misconceptions"></div>
         </section>
         <h3 id="stats-history-heading" class="stats-section-title">Past tests</h3>
         <div id="stats-list" class="history-list"></div>

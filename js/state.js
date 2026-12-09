@@ -18,5 +18,6 @@ export const state = {
   sessionCompleted: false,
   practiceType: 'test',
   practiceFocusSkills: [],
+  practiceTargetMisconception: null,
   questionStartedAt: null,
 };

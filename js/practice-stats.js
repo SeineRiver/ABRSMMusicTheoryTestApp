@@ -1,4 +1,4 @@
-import { recordTimestamp } from './history.js?v=2.6.0';
+import { recordTimestamp } from './history.js?v=2.7.0';
 
 const RECENCY_WEIGHTS = [25, 15, 10, 9.5, 8.5, 7.5, 7, 6.5, 6, 5];
 const QUESTION_FORM_LABELS = {

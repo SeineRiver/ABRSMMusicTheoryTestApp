@@ -219,7 +219,7 @@ function normalizeQuestionSkillCounts(value, questionCount) {
 
 function normalizePracticeType(value) {
   const practiceType = value ?? 'test';
-  if (!['test', 'mistakes', 'adaptive'].includes(practiceType)) throw new HttpError(400, 'Invalid session.practiceType');
+  if (!['test', 'mistakes', 'adaptive', 'misconception'].includes(practiceType)) throw new HttpError(400, 'Invalid session.practiceType');
   return practiceType;
 }
 

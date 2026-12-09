@@ -1290,7 +1290,7 @@ function makeKeySignatureQuestion() {
     options: [],
     explanation: signature.accidental === 'none'
       ? `${signature.key} has no sharps or flats. Start from C major/A minor, which has an empty key signature.`
-      : `${signature.key} has ${formatKeySignatureAnswer(correct).toLowerCase()}. Add them in the standard ${signature.accidental} order (${(signature.accidental === 'sharp' ? KEY_SIGNATURE_ORDERS.sharp : KEY_SIGNATURE_ORDERS.flat).join(', ')}), stopping after ${signature.notes.length}. A common mistake is selecting the right number of accidentals in the wrong order or adding them to the wrong note letters.`,
+      : `${signature.key} has ${formatKeySignatureAnswer(correct)}. Add them in the standard ${signature.accidental} order (${(signature.accidental === 'sharp' ? KEY_SIGNATURE_ORDERS.sharp : KEY_SIGNATURE_ORDERS.flat).join(', ')}), stopping after ${signature.notes.length}. A common mistake is selecting the right number of accidentals in the wrong order or adding them to the wrong note letters.`,
     image: null,
     notation: null,
     userAnswer: null,

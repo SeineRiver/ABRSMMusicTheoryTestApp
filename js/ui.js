@@ -1,8 +1,8 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.7.1';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.7.1';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.7.1';
-import { categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js?v=2.7.1';
-import { APP_VERSION } from './config.js?v=2.7.1';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.0';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.0';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.0';
+import { categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js?v=2.8.0';
+import { APP_VERSION } from './config.js?v=2.8.0';
 import { state } from './state.js';
 import {
   CURRICULUM,
@@ -14,11 +14,12 @@ import {
   createTimeSignaturesTest,
   createTonicTriadsTest,
   formatKeySignatureAnswer,
+  formatChordFunctionAnswer,
   formatPitchName,
   formatRestAnswers,
   formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js?v=2.7.1';
+} from './quiz-engine.js?v=2.8.0';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -36,7 +37,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.7.1';
+} from './history.js?v=2.8.0';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -254,7 +255,7 @@ function renderQuestion() {
   $('practice-wrong-feedback').classList.add('hidden');
   $('practice-wrong-feedback-text').textContent = '';
   $('practice-explanation-text').textContent = '';
-  const requiresSubmitButton = ['key-signature', 'rest-identification', 'tonic-triad'].includes(item.answerType);
+  const requiresSubmitButton = ['key-signature', 'rest-identification', 'tonic-triad', 'chord-function-labeling'].includes(item.answerType);
   $('next-button').classList.toggle('hidden', !requiresSubmitButton);
   $('next-button').disabled = true;
   $('next-button').textContent = requiresSubmitButton ? 'Complete the answer' : '';
@@ -296,6 +297,7 @@ function renderQuestion() {
   answers.classList.toggle('notation-choice-answers', item.answerType === 'notation-choice');
   answers.classList.toggle('pitch-answers', item.category === 'pitches');
   answers.classList.toggle('tonic-triad-answers', item.answerType === 'tonic-triad');
+  answers.classList.toggle('chord-function-answers', item.answerType === 'chord-function-labeling');
   answers.classList.toggle('time-signature-answers', item.category === 'time-signatures' && !item.answerType && !['irregular-division', 'rhythm-grouping'].includes(item.questionForm));
   answers.classList.toggle('irregular-division-answers', item.questionForm === 'irregular-division');
   answers.classList.toggle('rhythm-grouping-answers', item.questionForm === 'rhythm-grouping');
@@ -315,6 +317,11 @@ function renderQuestion() {
   }
   if (item.answerType === 'tonic-triad') {
     renderTonicTriadAnswers(item);
+    startQuestionTimer();
+    return;
+  }
+  if (item.answerType === 'chord-function-labeling') {
+    renderChordFunctionAnswers(item);
     startQuestionTimer();
     return;
   }
@@ -1476,6 +1483,78 @@ function renderTonicTriadAnswers(item) {
   update();
 }
 
+function renderChordFunctionAnswers() {
+  const answers = $('answers');
+  const builder = document.createElement('section');
+  builder.className = 'chord-function-builder';
+  const instructions = document.createElement('p');
+  instructions.className = 'chord-function-instructions';
+  instructions.textContent = 'Choose I, IV, or V for each chord. Use each label once.';
+  const slots = document.createElement('div');
+  slots.className = 'chord-function-slots';
+  slots.setAttribute('role', 'group');
+  slots.setAttribute('aria-label', 'Chord functions, from left to right');
+  const status = document.createElement('p');
+  status.className = 'chord-function-status';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  const romanLabels = ['I', 'IV', 'V'];
+  const assignments = ['', '', ''];
+  const selects = [];
+
+  const update = (message = '') => {
+    selects.forEach((select, index) => {
+      select.value = assignments[index];
+      [...select.options].forEach((option) => {
+        option.disabled = Boolean(option.value && assignments.includes(option.value) && assignments[index] !== option.value);
+      });
+    });
+    state.selected = assignments.every(Boolean) ? JSON.stringify(assignments) : null;
+    $('next-button').disabled = !state.selected;
+    $('next-button').textContent = state.selected
+      ? (state.current === state.test.length - 1 ? 'Finish test' : 'Submit labels')
+      : `Label all ${assignments.filter(Boolean).length}/3 chords`;
+    status.textContent = message || (state.selected
+      ? 'All three chords labeled. Submit when ready.'
+      : `Choose a function for ${3 - assignments.filter(Boolean).length} more chord${assignments.filter(Boolean).length === 2 ? '' : 's'}.`);
+  };
+
+  Array.from({ length: 3 }, (_, index) => index).forEach((index) => {
+    const label = document.createElement('label');
+    label.className = 'chord-function-slot';
+    const title = document.createElement('span');
+    title.textContent = `Chord ${index + 1}`;
+    const select = document.createElement('select');
+    select.className = 'chord-function-select';
+    select.setAttribute('aria-label', `Function of chord ${index + 1}`);
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Choose…';
+    select.appendChild(placeholder);
+    romanLabels.forEach((roman) => {
+      const option = document.createElement('option');
+      option.value = roman;
+      option.textContent = roman;
+      select.appendChild(option);
+    });
+    select.addEventListener('change', () => {
+      if (state.locked) return;
+      const choice = select.value;
+      const previousIndex = assignments.indexOf(choice);
+      if (choice && previousIndex >= 0 && previousIndex !== index) assignments[previousIndex] = '';
+      assignments[index] = choice;
+      update(choice ? `Chord ${index + 1} set to ${choice}.` : `Chord ${index + 1} cleared.`);
+    });
+    selects.push(select);
+    label.append(title, select);
+    slots.appendChild(label);
+  });
+
+  builder.append(instructions, slots, status);
+  answers.appendChild(builder);
+  update();
+}
+
 function renderKeySignatureAnswers() {
   const answers = $('answers');
   const builder = document.createElement('div');
@@ -1635,7 +1714,7 @@ function showInlineWrongFeedback(item, selectedValue) {
   const explanation = buildWrongAnswerExplanation(item, selectedValue);
   const selectedOption = [...$('answers').querySelectorAll('.answer-option')]
     .find((button) => button.dataset.answer === String(selectedValue));
-  const target = selectedOption || $('answers').querySelector('.key-signature-builder, .tonic-triad-builder, .rest-value-builder');
+  const target = selectedOption || $('answers').querySelector('.key-signature-builder, .tonic-triad-builder, .rest-value-builder, .chord-function-builder');
   if (!target) return false;
   const note = document.createElement('span');
   note.className = 'answer-inline-explanation';
@@ -1661,13 +1740,12 @@ function showPracticeExplanation(item, correct, timedOut) {
   explanationPanel.classList.remove('hidden');
   $('next-button').classList.add('hidden');
   $('next-button').disabled = true;
-  $('answers').querySelectorAll('button').forEach((button) => {
-    button.disabled = true;
-    if (button.classList.contains('answer-option')) {
-      const isCorrect = button.dataset.answer === String(item.correct);
-      button.classList.toggle('correct', isCorrect);
-      button.classList.toggle('incorrect', !timedOut && button.dataset.answer === String(state.selected) && !correct);
-    }
+  $('answers').querySelectorAll('button, select, input').forEach((control) => {
+    control.disabled = true;
+    if (!control.classList.contains('answer-option')) return;
+    const isCorrect = control.dataset.answer === String(item.correct);
+    control.classList.toggle('correct', isCorrect);
+    control.classList.toggle('incorrect', !timedOut && control.dataset.answer === String(state.selected) && !correct);
   });
   explanationPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   $('practice-next-button').focus({ preventScroll: true });
@@ -1767,8 +1845,8 @@ function renderResults() {
     const label = item.grade
       ? `Grade ${item.grade} · ${categoryLabel(item.category)}`
       : categoryLabel(item.category);
-    const userAnswer = item.answerType === 'key-signature' ? formatKeySignatureAnswer(item.userAnswer) : item.answerType === 'rest-identification' ? formatRestAnswers(item.userAnswer) : item.answerType === 'tonic-triad' ? formatTonicTriadAnswer(item.userAnswer) : item.userAnswer;
-    const correctAnswer = item.answerType === 'key-signature' ? formatKeySignatureAnswer(item.correct) : item.answerType === 'rest-identification' ? formatRestAnswers(item.correct) : item.answerType === 'tonic-triad' ? formatTonicTriadAnswer(item.correct) : item.correct;
+    const userAnswer = item.answerType === 'key-signature' ? formatKeySignatureAnswer(item.userAnswer) : item.answerType === 'rest-identification' ? formatRestAnswers(item.userAnswer) : item.answerType === 'tonic-triad' ? formatTonicTriadAnswer(item.userAnswer) : item.answerType === 'chord-function-labeling' ? formatChordFunctionAnswer(item.userAnswer) : item.userAnswer;
+    const correctAnswer = item.answerType === 'key-signature' ? formatKeySignatureAnswer(item.correct) : item.answerType === 'rest-identification' ? formatRestAnswers(item.correct) : item.answerType === 'tonic-triad' ? formatTonicTriadAnswer(item.correct) : item.answerType === 'chord-function-labeling' ? formatChordFunctionAnswer(item.correct) : item.correct;
     card.innerHTML = `<h3>${label} · ${item.question}</h3>${item.notation ? '<div class="review-notation" role="img"></div>' : item.image ? `<img class="review-image" src="${item.image}" alt="Musical notation for the question" />` : ''}<p><strong>Your answer:</strong> ${userAnswer || 'No answer'}</p><p><strong>Correct answer:</strong> ${correctAnswer}</p><p class="review-explanation"><strong>Explanation:</strong> ${item.explanation}</p>`;
     const wrongReason = document.createElement('p');
     wrongReason.className = 'review-wrong-explanation';

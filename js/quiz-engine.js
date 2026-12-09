@@ -37,11 +37,13 @@ const CURRICULUM = Object.freeze({
     enharmonic: 4,
     scaleDegree: 4,
     chromaticScale: 4,
+    melodyKeyIdentification: 3,
     functionalTriad: 4,
     tenorClef: 5,
     instrumentTransposition: 5,
     compoundInterval: 5,
     triadInversion: 5,
+    chordFunctionLabeling: 5,
     cadence: 5,
     irregularRhythm: 5,
   }),
@@ -637,13 +639,86 @@ function makeTonicTriadQuestion(degree = 1) {
   };
 }
 
-function triadChordAbc(notes, inversion = 0) {
+function triadChordAbc(notes, inversion = 0, signatureNotes = []) {
   const voiced = [...notes.slice(inversion), ...notes.slice(0, inversion)];
   let octave = 4;
   return `[${voiced.map((note, index) => {
     if (index > 0 && NOTE_LETTERS.indexOf(note[0]) <= NOTE_LETTERS.indexOf(voiced[index - 1][0])) octave += 1;
-    return noteToAbc(note, octave);
+    return noteToAbc(scaleNoteWithAccidental(note, true, signatureNotes), octave);
   }).join('')}]4`;
+}
+
+function chordNoteToAbc(note, octave, signature) {
+  const noteLetter = note[0];
+  const hasAccidental = note.length > 1;
+  if (signature?.accidental === 'flat' && signature.notes.includes(noteLetter) && !hasAccidental) {
+    return `=${noteToAbc(note, octave)}`;
+  }
+  return noteToAbc(scaleNoteWithAccidental(note, true, signature?.notes || []), octave);
+}
+
+function makeChordFunctionLabelingQuestion() {
+  const template = randomFrom(SCALE_TEMPLATES);
+  const [majorName, majorKey] = template.major;
+  const [minorName, minorKey, naturalMinorNotes] = template.minor;
+  const isMinor = Math.random() < 0.5;
+  const keyName = isMinor ? minorName : majorName;
+  const key = isMinor ? minorKey : majorKey;
+  const scaleNotes = isMinor
+    ? naturalMinorNotes.map((note, index) => (index === 6 ? raiseMinorScaleNote(note) : note))
+    : template.major[2];
+  const signature = KEY_SIGNATURES.find((entry) => entry.key === keyName);
+  const functions = [
+    { roman: 'I', name: 'tonic', degree: 1 },
+    { roman: 'IV', name: 'subdominant', degree: 4 },
+    { roman: 'V', name: 'dominant', degree: 5 },
+  ];
+  const chordFor = ({ degree }) => [0, 2, 4].map((offset) => scaleNotes[(degree - 1 + offset) % 7]);
+  const progression = shuffle(functions).map((fn) => ({ ...fn, notes: chordFor(fn) }));
+  const correct = JSON.stringify(progression.map(({ roman }) => roman));
+  const bassOctave = 3;
+  const trebleBars = progression.map(({ notes }) => {
+    let octave = 4;
+    const voiced = notes.map((note, index) => {
+      if (index > 0 && NOTE_LETTERS.indexOf(note[0]) <= NOTE_LETTERS.indexOf(notes[index - 1][0])) octave += 1;
+      return chordNoteToAbc(note, octave, signature);
+    }).join('');
+    return `[${voiced}]3`;
+  }).join('|');
+  const bassBars = progression.map(({ notes }) => `${chordNoteToAbc(notes[0], bassOctave, signature)}3`).join('|');
+  const chordDescription = functions.map((fn) => {
+    const notes = chordFor(fn).map(formatPitchName).join(', ');
+    return `${fn.roman} (${fn.name}): ${notes}`;
+  }).join('; ');
+  const progressionDescription = progression.map(({ roman }) => roman).join(' – ');
+  const minorVNote = isMinor ? formatPitchName(scaleNotes[6]) : null;
+
+  return {
+    id: `chord-function-${key}-${Math.random().toString(36).slice(2, 8)}`,
+    category: 'tonic-triads',
+    questionForm: 'chord-function-labeling',
+    answerType: 'chord-function-labeling',
+    grade: Math.max(CURRICULUM.questionFormGrades.chordFunctionLabeling, CURRICULUM.keyGrades[keyName]),
+    question: `The key is ${keyName}. Choose I, IV, or V for each chord to name its function.`,
+    answer: correct,
+    correct,
+    options: [],
+    explanation: `Compare each chord with the scale of ${keyName}. ${chordDescription}. From left to right, the chords are ${progressionDescription}.${isMinor ? ` The V chord is major because its raised leading note (${minorVNote}) resolves up to the tonic.` : ''}`,
+    image: null,
+    keyName,
+    chordFunctions: progression.map(({ roman, name, notes }) => ({
+      roman,
+      name,
+      notes: notes.map(formatPitchName),
+    })),
+    notation: {
+      abc: `X:1\nM:3/4\nL:1/4\nK:${key}\n%%score {RH|LH}\nV:RH clef=treble\n${trebleBars}||\nV:LH clef=bass\n${bassBars}||`,
+      alt: `Three root-position chords on a grand staff in ${keyName}`,
+      barCount: 3,
+      lineBreaks: [2],
+    },
+    userAnswer: null,
+  };
 }
 
 function makeTriadInversionQuestion() {
@@ -1315,6 +1390,90 @@ function makeScaleQuestion() {
   };
 }
 
+function makeMelodyKeyQuestion() {
+  const base = randomFrom(SCALE_TEMPLATES);
+  const isMajor = Math.random() < 0.5;
+  const [majorName, majorKey, majorNotes] = base.major;
+  const [minorName, minorKey, naturalMinorNotes] = base.minor;
+  const tonic = (isMajor ? majorNotes : naturalMinorNotes)[0];
+  const targetKey = isMajor ? majorName : minorName;
+  const relativeKey = isMajor ? minorName : majorName;
+  const parallelKey = `${tonic} ${isMajor ? 'minor' : 'major'}`;
+  const availableKeys = KEY_SIGNATURES.map(({ key }) => key);
+  const scaleNotes = isMajor
+    ? majorNotes
+    : naturalMinorNotes.map((note, index) => (index === 6 ? raiseMinorScaleNote(note) : note));
+  const leadingNote = scaleNotes[6];
+
+  const options = [targetKey];
+  [relativeKey, parallelKey].forEach((candidate) => {
+    if (options.length < 4 && availableKeys.includes(candidate) && !options.includes(candidate)) options.push(candidate);
+  });
+  shuffle(availableKeys.filter((candidate) => !options.includes(candidate))).some((candidate) => {
+    options.push(candidate);
+    return options.length === 4;
+  });
+
+  // Two short phrases end with a dominant–leading-note–tonic cadence. The
+  // raised seventh in minor provides a clear tonal clue while the relative
+  // major remains a plausible distractor because it shares the key signature.
+  const events = [
+    { degree: 0, duration: '2' }, { degree: 2, duration: '' }, { degree: 4, duration: '' },
+    { degree: 3, duration: '' }, { degree: 4, duration: '2' }, { degree: 5, duration: '' },
+    { degree: 4, duration: '' }, { degree: 2, duration: '' }, { degree: 1, duration: '' },
+    { degree: 3, duration: '' }, { degree: 4, duration: '' }, { degree: 6, duration: '' }, { degree: 7, duration: '2' },
+  ];
+  const clef = randomFrom(['treble', 'bass']);
+  const tonicLetterIndex = NOTE_LETTERS.indexOf(tonic[0]);
+  const baseOctave = randomFrom(SAFE_ROOT_OCTAVES[clef][tonic[0]]);
+  const carriedAccidentals = new Set();
+  const notes = [];
+  events.forEach((event, index) => {
+    if (index === 6) {
+      notes.push('|');
+      carriedAccidentals.clear();
+    }
+    const note = scaleNotes[event.degree];
+    const octave = baseOctave + Math.floor((tonicLetterIndex + event.degree) / NOTE_LETTERS.length);
+    const pitch = noteToAbc(note, octave);
+    const accidentalKey = `${note[0]}${octave}`;
+    const hasAccidental = note.length > 1;
+    notes.push(`${!hasAccidental && carriedAccidentals.has(accidentalKey) ? '=' : ''}${pitch}${event.duration}`);
+    if (hasAccidental) carriedAccidentals.add(accidentalKey);
+    else carriedAccidentals.delete(accidentalKey);
+  });
+
+  const optionExplanations = Object.fromEntries(options.filter((option) => option !== targetKey).map((option) => {
+    if (option === relativeKey) {
+      return [option, `${option} shares the key signature, but the melody ends on ${formatPitchName(tonic)} after ${formatPitchName(leadingNote)} resolves upward by a semitone. That cadence centres the melody on ${targetKey}.`];
+    }
+    if (option === parallelKey) {
+      return [option, `${option} shares the tonic, but its mode has a different third. The melody's ${isMajor ? 'major' : 'minor'} third and leading-note cadence point to ${targetKey}.`];
+    }
+    return [option, `${option} does not fit the melody's pitch collection and cadence. The final ${formatPitchName(leadingNote)}–${formatPitchName(tonic)} resolution identifies ${targetKey}.`];
+  }));
+
+  return {
+    id: `melody-key-${targetKey}-${Math.random().toString(36).slice(2, 8)}`,
+    category: 'key-signatures',
+    questionForm: 'melody-key-identification',
+    answerType: 'melody-key-identification',
+    grade: Math.max(CURRICULUM.questionFormGrades.melodyKeyIdentification, CURRICULUM.keyGrades[targetKey]),
+    question: 'Which key is this melody in?',
+    answer: targetKey,
+    correct: targetKey,
+    options: shuffle(options),
+    optionExplanations,
+    explanation: `The melody ends on ${formatPitchName(tonic)}, approached by ${formatPitchName(leadingNote)}, the leading note a semitone below it. This cadence and the other notes fit ${targetKey}. The relative key ${relativeKey} shares its key signature, so use the melody's tonal centre—not the signature alone—to tell them apart.`,
+    image: null,
+    notation: {
+      abc: `X:1\nM:4/4\nL:1/8\nK:C\nV:1 clef=${clef}\n${notes.join(' ')}`,
+      alt: `Two-bar melody in ${clef} clef, without a key signature`,
+    },
+    userAnswer: null,
+  };
+}
+
 function makeScaleDegreeQuestion() {
   const template = randomFrom(SCALE_TEMPLATES);
   const [keyName, key, notes] = template.major;
@@ -1483,6 +1642,7 @@ function createTonicTriadsTest(questionCount, maximumGrade) {
     () => makeTonicTriadQuestion(),
     () => makeTonicTriadQuestion(randomFrom([4, 5])),
     () => makeTonicTriadQuestion(2),
+    makeChordFunctionLabelingQuestion,
     makeTriadInversionQuestion,
     makeCadenceQuestion,
     makeCadenceChordChoiceQuestion,
@@ -1498,7 +1658,7 @@ function createTimeSignaturesTest(questionCount, maximumGrade) {
 }
 
 function createKeySignaturesTest(questionCount, maximumGrade) {
-  const makers = [makeKeySignatureQuestion, makeScaleQuestion, makeScaleDegreeQuestion, makeChromaticScaleQuestion];
+  const makers = [makeKeySignatureQuestion, makeScaleQuestion, makeMelodyKeyQuestion, makeScaleDegreeQuestion, makeChromaticScaleQuestion];
   const candidates = makers.flatMap((maker) => runtimeQuestionPool(maker, questionCount));
   return selectBalancedQuestionsByGrade(candidates, questionCount, maximumGrade);
 }
@@ -1511,6 +1671,17 @@ function formatTonicTriadAnswer(answer) {
   return `${signature}; notes: ${value.notes.map(formatPitchName).join(', ')}`;
 }
 
+function formatChordFunctionAnswer(answer) {
+  if (answer === null || answer === undefined || answer === '') return '';
+  let labels = answer;
+  if (typeof labels === 'string') {
+    try { labels = JSON.parse(labels); } catch (error) { return labels; }
+  }
+  return Array.isArray(labels)
+    ? labels.map((label, index) => `Chord ${index + 1}: ${label || '—'}`).join(' · ')
+    : String(labels);
+}
+
 export {
   CURRICULUM,
   REST_DURATIONS,
@@ -1520,6 +1691,7 @@ export {
   createTermsTest,
   createTimeSignaturesTest,
   createTonicTriadsTest,
+  formatChordFunctionAnswer,
   formatKeySignatureAnswer,
   formatPitchName,
   formatRestAnswers,

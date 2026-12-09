@@ -9,6 +9,7 @@ const FALLBACK_PATTERNS = {
   'instrument-transposition': ['instrument-transposition', 'Transposing for an instrument'],
   'clef-transposition': ['clef-register', 'Transposing between clefs'],
   'triad-builder': ['triad-construction', 'Building the triad in order'],
+  'chord-function-labeling': ['chord-function', 'Matching chords to Roman numeral functions'],
   'triad-inversion': ['triad-bass-note', 'Identifying the bass note of a triad'],
   'cadence-identification': ['cadence-pattern', 'Recognizing cadence patterns'],
   'cadence-chord-choice': ['cadence-function', 'Choosing the chord for a cadence'],
@@ -20,6 +21,7 @@ const FALLBACK_PATTERNS = {
   'missing-rest': ['rest-completion', 'Balancing rests in a bar'],
   'key-signature-builder': ['key-signature-order', 'Entering key-signature accidentals in order'],
   'scale-identification': ['scale-pattern', 'Recognizing scale patterns and alterations'],
+  'melody-key-identification': ['melody-tonic', 'Finding the tonic and mode from a melody'],
   'scale-degree': ['scale-degree', 'Finding a note’s scale degree'],
   'chromatic-scale': ['chromatic-sequence', 'Following every chromatic semitone'],
 };

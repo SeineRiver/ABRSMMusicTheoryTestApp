@@ -1,5 +1,5 @@
 import { buildExplanation, ensureQuestionMetadata } from './question-bank.js';
-import { formatKeySignatureAnswer, formatRestAnswers, formatTonicTriadAnswer } from './quiz-engine.js';
+import { formatChordFunctionAnswer, formatKeySignatureAnswer, formatRestAnswers, formatTonicTriadAnswer } from './quiz-engine.js';
 import { renderNotation, renderTimeSignaturePrompt } from './notation.js';
 
 function categoryLabel(category) {
@@ -25,6 +25,7 @@ function formatHistoryAnswer(item, value) {
   if (item?.answerType === 'key-signature') return formatKeySignatureAnswer(typeof value === 'string' ? value : JSON.stringify(value));
   if (item?.answerType === 'rest-identification') return formatRestAnswers(typeof value === 'string' ? value : JSON.stringify(value));
   if (item?.answerType === 'tonic-triad') return formatTonicTriadAnswer(typeof value === 'string' ? value : JSON.stringify(value));
+  if (item?.answerType === 'chord-function-labeling') return formatChordFunctionAnswer(value);
   if (Array.isArray(value)) return value.join(', ');
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
@@ -98,6 +99,22 @@ function buildWrongAnswerExplanation(item, selectedValue) {
       if (chosen.notes.length !== expected.notes.length) return `You entered ${chosen.notes.length} triad notes; this answer needs exactly the root, third, and fifth.`;
     }
   }
+  if (item?.answerType === 'chord-function-labeling') {
+    const parse = (value) => {
+      try { return Array.isArray(value) ? value : JSON.parse(value); } catch (error) { return null; }
+    };
+    const chosen = parse(selectedValue);
+    const expected = parse(item.correct);
+    if (Array.isArray(chosen) && Array.isArray(expected)) {
+      const mismatch = expected.findIndex((roman, index) => chosen[index] !== roman);
+      if (mismatch >= 0) {
+        const chord = item.chordFunctions?.[mismatch];
+        const notes = chord?.notes?.length ? ` Its notes are ${chord.notes.join(', ')}.` : '';
+        return `Chord ${mismatch + 1} is labeled ${chosen[mismatch] || 'not labeled'}; it should be ${expected[mismatch]}${chord?.name ? ` (${chord.name})` : ''}.${notes} Compare the chord root with the key's scale degrees: I is tonic, IV is subdominant, and V is dominant. ${item.explanation || ''}`.trim();
+      }
+      if (chosen.length !== expected.length) return `You labeled ${chosen.length} chords, but this progression has ${expected.length}. Assign one Roman numeral to each chord.`;
+    }
+  }
   switch (item?.questionForm) {
     case 'clef-transposition': {
       const shift = item.optionShifts?.[String(selectedValue)];
@@ -133,6 +150,8 @@ function buildWrongAnswerExplanation(item, selectedValue) {
       return `You chose ${selected}, but the instrument's transposition is ${item.question.match(/sounds ([^.]+)\./)?.[1] || 'not the one required'}; this gives ${correct}. ${item.explanation || ''}`.trim();
     case 'scale-identification':
       return `${selected} does not match the scale's half-step pattern or altered degrees; the notes shown form ${correct}. Check whether the sixth or seventh is raised, and whether the passage is ascending or descending. ${item.explanation || ''}`.trim();
+    case 'melody-key-identification':
+      return `${selected} does not fit the melody's tonal centre. Follow the final leading note into the tonic, then use the written accidentals and other notes as supporting clues; the melody is in ${correct}. ${item.explanation || ''}`.trim();
     case 'scale-degree':
       return `${selected} is not the technical name of this note. Read its pitch from the clef and key signature, then count its position from the tonic. The note is ${correct}. ${item.explanation || ''}`.trim();
     case 'time-signature-identification':

@@ -2,7 +2,7 @@
 
 A simple, strictly client-side mock-test application primarily covering ABRSM Music Theory Grades 1–5.
 
-Current release: **2.7.1**
+Current release: **2.8.0**
 
 ## How to use
 
@@ -20,8 +20,8 @@ Then open <http://localhost:8000/> in a browser.
 - Interval tests generate four-choice interval questions from the runtime interval matrix.
 - Interval practice also includes naming harmonic and melodic intervals shown in treble or bass clef, with a studied key signature or written accidentals.
 - Pitch practice asks learners to name notes shown in treble or bass clef with a studied key signature.
-- Tonic-triad practice has builders for using a key signature first or writing accidentals directly on the chord tones.
-- Time-signature and key-signature practice are separate categories, with one shared 5, 10, or 15-question test-length setting.
+- Tonic-triad practice includes interactive triad builders, chord-function labeling (I, IV, V) in major and minor keys, inversion recognition, and cadence questions.
+- Time-signature and key-signature practice are separate categories, with one shared 5, 10, or 15-question test-length setting. Key-signature practice also asks learners to identify a melody’s key from its tonal centre and cadence.
 - Time-signature practice mixes meter recognition with missing-rest questions; key-signature practice mixes key-signature building with scale identification.
 - Time-signature practice also asks learners to classify metres as simple or compound, and as duple, triple, or quadruple.
 - Some time-signature questions hide two to four rests across two bars and ask the learner to identify each rest’s duration and dotted state.

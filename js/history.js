@@ -264,7 +264,7 @@ function serializeHistoryValue(value) {
 
 function questionSnapshotForHistory(question) {
   const snapshot = {};
-  ['questionId', 'skillId', 'category', 'questionForm', 'answerType', 'grade', 'question', 'image', 'notation', 'timeSignaturePrompt', 'timeSignature', 'triadMode', 'triadFunction', 'triad', 'restCount', 'options', 'optionExplanations', 'optionShifts', 'sourceClef', 'targetClef', 'transpositionShift', 'transpositionDirection', 'practiceMisconceptionId', 'explanation'].forEach((key) => {
+  ['questionId', 'skillId', 'category', 'questionForm', 'answerType', 'grade', 'question', 'image', 'notation', 'timeSignaturePrompt', 'timeSignature', 'triadMode', 'triadFunction', 'triad', 'keyName', 'chordFunctions', 'restCount', 'options', 'optionExplanations', 'optionShifts', 'sourceClef', 'targetClef', 'transpositionShift', 'transpositionDirection', 'practiceMisconceptionId', 'explanation'].forEach((key) => {
     if (question[key] !== undefined) snapshot[key] = question[key];
   });
   return snapshot;

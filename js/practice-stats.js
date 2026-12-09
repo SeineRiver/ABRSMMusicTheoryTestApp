@@ -1,4 +1,4 @@
-import { recordTimestamp } from './history.js?v=2.7.1';
+import { recordTimestamp } from './history.js?v=2.8.0';
 
 const RECENCY_WEIGHTS = [25, 15, 10, 9.5, 8.5, 7.5, 7, 6.5, 6, 5];
 const QUESTION_FORM_LABELS = {
@@ -12,6 +12,7 @@ const QUESTION_FORM_LABELS = {
   'instrument-transposition': 'Instrument transposition',
   'clef-transposition': 'Clef transposition',
   'triad-builder': 'Build a triad',
+  'chord-function-labeling': 'Label chord functions (I, IV, V)',
   'triad-inversion': 'Identify triad inversion',
   'cadence-identification': 'Identify a cadence',
   'cadence-chord-choice': 'Choose a cadence chord',
@@ -23,6 +24,7 @@ const QUESTION_FORM_LABELS = {
   'missing-rest': 'Complete missing rests',
   'key-signature-builder': 'Build a key signature',
   'scale-identification': 'Identify a scale',
+  'melody-key-identification': 'Identify a melody’s key',
   'scale-degree': 'Scale degrees',
   'chromatic-scale': 'Chromatic scales',
 };

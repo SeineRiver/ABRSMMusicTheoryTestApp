@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="ABRSM Grade 1–5 music theory quiz, including terms, signs, notation, and intervals." />
     <title>Music Theory Quiz</title>
-    <link rel="stylesheet" href="styles.css?v=2.8.0" />
+    <link rel="stylesheet" href="styles.css?v=2.8.1" />
     <script src="interval-matrix.js" defer></script>
     <script src="vendor/abcjs-basic-min.js" defer></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script>
       window.ABRSM_HISTORY_API_URL = 'https://api.abrsm.huynq.me/api/v1/history/sync';
     </script>
-    <script type="module" src="app.js?v=2.8.0"></script>
+    <script type="module" src="app.js?v=2.8.1"></script>
   </head>
   <body>
     <main class="app-shell">
@@ -36,6 +36,7 @@
             <div id="google-signin" class="google-signin hidden"></div>
             <button id="sign-out-button" class="secondary-button hidden" type="button">Sign out</button>
             <p id="auth-message" class="auth-message" role="status"></p>
+            <p id="history-save-status" class="auth-message error hidden" role="status"></p>
           </div>
         </div>
       </header>
@@ -127,6 +128,7 @@
         <p id="stats-sync-status" class="stats-sync-status" role="status"></p>
         <section id="stats-summary-section" class="stats-summary-section" aria-labelledby="stats-summary-title">
           <h3 id="stats-summary-title" class="stats-section-title">By category and question type</h3>
+          <p class="stats-type-note">Score gives more weight to newer tests, using up to your last 10 in each category.</p>
           <p class="stats-type-note">Type totals include unanswered questions in new tests. Older test history counts recorded answers only.</p>
           <div id="stats-category-summary" class="stats-category-summary"></div>
         </section>

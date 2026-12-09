@@ -358,12 +358,15 @@ function hashId(value) {
 }
 
 function stableQuestionSnapshot(question) {
-  const ignored = new Set(['answer', 'correct', 'explanation', 'grade', 'id', 'options', 'questionId', 'skillId', 'source', 'userAnswer']);
-  const snapshot = {};
-  Object.keys(question).sort().forEach((key) => {
-    if (!ignored.has(key)) snapshot[key] = question[key];
-  });
-  return JSON.stringify(snapshot);
+  return JSON.stringify([
+    question.category || '',
+    question.questionForm || '',
+    question.question || '',
+    question.image || '',
+    question.notation?.abc?.trim() || '',
+    question.timeSignaturePrompt?.label || '',
+    question.triad?.clef || '',
+  ]);
 }
 
 function deriveSkillId(question) {

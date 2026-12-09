@@ -1,6 +1,6 @@
 const MAX_SESSIONS_PER_SYNC = 100;
 const MAX_ATTEMPTS_PER_SYNC = 2000;
-const MAX_HISTORY_ROWS = 5000;
+const HISTORY_PAGE_SIZE = 100;
 const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 
 class HttpError extends Error {
@@ -33,6 +33,7 @@ function json(data, status = 200, request, env) {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
       ...corsHeaders(request, env),
     },
   });
@@ -155,16 +156,18 @@ async function requestUserId(request, env) {
 }
 
 function parseQuestionSnapshot(value) {
-  if (value && typeof value === 'object') return JSON.stringify(value);
-  if (typeof value === 'string' && value.length <= 500000) {
-    try {
-      JSON.parse(value);
-      return value;
-    } catch (error) {
-      throw new HttpError(400, 'questionSnapshot must contain valid JSON');
-    }
+  let snapshot;
+  try {
+    snapshot = typeof value === 'string' ? JSON.parse(value) : value;
+  } catch {
+    throw new HttpError(400, 'questionSnapshot must contain valid JSON');
   }
-  throw new HttpError(400, 'questionSnapshot is required');
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    throw new HttpError(400, 'questionSnapshot must contain an object');
+  }
+  const encoded = JSON.stringify(snapshot);
+  if (encoded.length > 500000) throw new HttpError(413, 'questionSnapshot is too large');
+  return encoded;
 }
 
 function normalizeQuestionFormCounts(value, questionCount) {
@@ -256,7 +259,7 @@ function normalizeSession(input, userId, now) {
     correctCount: integer(input.correctCount ?? 0, 'session.correctCount', { min: 0, max: 100 }),
     wrongCount: integer(input.wrongCount ?? 0, 'session.wrongCount', { min: 0, max: 100 }),
     createdAt: now,
-    updatedAt: now,
+    updatedAt: isoTimestamp(input.updatedAt ?? input.completedAt ?? input.startedAt, 'session.updatedAt'),
   };
 }
 
@@ -287,15 +290,19 @@ async function syncHistory(request, env, userId) {
   } catch (error) {
     throw new HttpError(400, 'Request body must be valid JSON');
   }
-  const sessions = Array.isArray(payload.sessions) ? payload.sessions.slice(0, MAX_SESSIONS_PER_SYNC) : [];
-  const attempts = Array.isArray(payload.attempts) ? payload.attempts.slice(0, MAX_ATTEMPTS_PER_SYNC) : [];
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new HttpError(400, 'Invalid history payload');
+  const sessions = Array.isArray(payload.sessions) ? payload.sessions : [];
+  const attempts = Array.isArray(payload.attempts) ? payload.attempts : [];
+  if (sessions.length > MAX_SESSIONS_PER_SYNC || attempts.length > MAX_ATTEMPTS_PER_SYNC) {
+    throw new HttpError(413, 'Too many records for one sync');
+  }
   const now = new Date().toISOString();
   const normalizedSessions = sessions.map((session) => normalizeSession(session, userId, now));
   const normalizedAttempts = attempts.map((attempt) => normalizeAttempt(attempt, userId));
 
   const statements = [env.abrsm.prepare(
     `INSERT INTO users (id, created_at, updated_at) VALUES (?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at`,
+     ON CONFLICT(id) DO NOTHING`,
   ).bind(userId, now, now)];
 
   normalizedSessions.forEach((session) => {
@@ -303,10 +310,9 @@ async function syncHistory(request, env, userId) {
       `INSERT INTO practice_sessions
         (id, user_id, status, category, maximum_grade, requested_question_count, question_count,
          question_form_counts_json, question_skill_counts_json, practice_type, focus_skills_json,
-         timed_mode, started_at, completed_at, score, attempt_count, correct_count, wrong_count, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         timed_mode, started_at, completed_at, score, attempt_count, correct_count, wrong_count, created_at, updated_at, revision_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
-         user_id = excluded.user_id,
          status = excluded.status,
          category = excluded.category,
          maximum_grade = excluded.maximum_grade,
@@ -323,8 +329,13 @@ async function syncHistory(request, env, userId) {
          attempt_count = excluded.attempt_count,
          correct_count = excluded.correct_count,
          wrong_count = excluded.wrong_count,
-         updated_at = excluded.updated_at`,
-    ).bind(session.id, session.userId, session.status, session.category, session.maximumGrade, session.requestedQuestionCount, session.questionCount, JSON.stringify(session.questionFormCounts), JSON.stringify(session.questionSkillCounts), session.practiceType, JSON.stringify(session.focusSkills), session.timedMode, session.startedAt, session.completedAt, session.score, session.attemptCount, session.correctCount, session.wrongCount, session.createdAt, session.updatedAt));
+         updated_at = excluded.updated_at,
+         revision_at = excluded.revision_at
+       WHERE practice_sessions.user_id = excluded.user_id
+         AND excluded.attempt_count >= practice_sessions.attempt_count
+         AND (practice_sessions.status <> 'completed' OR excluded.status = 'completed')
+         AND excluded.revision_at > COALESCE(practice_sessions.revision_at, practice_sessions.completed_at, practice_sessions.started_at)`,
+    ).bind(session.id, session.userId, session.status, session.category, session.maximumGrade, session.requestedQuestionCount, session.questionCount, JSON.stringify(session.questionFormCounts), JSON.stringify(session.questionSkillCounts), session.practiceType, JSON.stringify(session.focusSkills), session.timedMode, session.startedAt, session.completedAt, session.score, session.attemptCount, session.correctCount, session.wrongCount, session.createdAt, now, session.updatedAt));
   });
 
   normalizedAttempts.forEach((attempt) => {
@@ -333,53 +344,89 @@ async function syncHistory(request, env, userId) {
         (id, user_id, session_id, question_id, skill_id, category, question_form, grade,
          was_correct, timed_out, selected_answer, correct_answer, response_time_ms,
          attempted_at, question_snapshot_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         user_id = excluded.user_id,
-         session_id = excluded.session_id,
-         question_id = excluded.question_id,
-         skill_id = excluded.skill_id,
-         category = excluded.category,
-         question_form = excluded.question_form,
-         grade = excluded.grade,
-         was_correct = excluded.was_correct,
-         timed_out = excluded.timed_out,
-         selected_answer = excluded.selected_answer,
-         correct_answer = excluded.correct_answer,
-         response_time_ms = excluded.response_time_ms,
-         attempted_at = excluded.attempted_at,
-         question_snapshot_json = excluded.question_snapshot_json`,
-    ).bind(attempt.id, attempt.userId, attempt.sessionId, attempt.questionId, attempt.skillId, attempt.category, attempt.questionForm, attempt.grade, attempt.wasCorrect, attempt.timedOut, attempt.selectedAnswer, attempt.correctAnswer, attempt.responseTimeMs, attempt.attemptedAt, attempt.questionSnapshotJson));
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM practice_sessions WHERE id = ? AND user_id = ?)
+       ON CONFLICT(id) DO NOTHING`,
+    ).bind(attempt.id, attempt.userId, attempt.sessionId, attempt.questionId, attempt.skillId, attempt.category, attempt.questionForm, attempt.grade, attempt.wasCorrect, attempt.timedOut, attempt.selectedAnswer, attempt.correctAnswer, attempt.responseTimeMs, attempt.attemptedAt, attempt.questionSnapshotJson, attempt.sessionId, userId));
   });
 
   for (let index = 0; index < statements.length; index += 100) {
     await env.abrsm.batch(statements.slice(index, index + 100));
   }
-  return { syncedSessions: normalizedSessions.length, syncedAttempts: normalizedAttempts.length };
+  const [savedSessions, savedAttempts] = await Promise.all([
+    rejectedHistoryIds(env.abrsm, 'practice_sessions', normalizedSessions, userId),
+    rejectedHistoryIds(env.abrsm, 'practice_attempts', normalizedAttempts, userId),
+  ]);
+  return {
+    syncedSessions: normalizedSessions.length - savedSessions.length,
+    syncedAttempts: normalizedAttempts.length - savedAttempts.length,
+    rejectedSessionIds: savedSessions,
+    rejectedAttemptIds: savedAttempts,
+  };
 }
 
-async function getHistory(env, userId) {
+async function rejectedHistoryIds(db, table, records, userId) {
+  if (!records.length) return [];
+  const ids = records.map(({ id }) => id);
+  const saved = await db.prepare(
+    `SELECT history.id FROM json_each(?) AS requested
+     JOIN ${table} AS history ON history.id = requested.value
+     WHERE history.user_id = ?`,
+  ).bind(JSON.stringify(ids), userId).all();
+  const savedIds = new Set(saved.results.map(({ id }) => id));
+  return ids.filter((id) => !savedIds.has(id));
+}
+
+function pageCursor(value) {
+  if (value === '-') return null;
+  if (!value) return ['9999-12-31T23:59:59.999Z', ''];
+  try {
+    const [date, id] = JSON.parse(value);
+    return [isoTimestamp(date, 'cursor date'), requireString(id, 'cursor id', 160)];
+  } catch {
+    throw new HttpError(400, 'Invalid history cursor');
+  }
+}
+
+function historyPage(results, dateField) {
+  const rows = (results?.results || []).slice(0, HISTORY_PAGE_SIZE);
+  const last = rows.at(-1);
+  return {
+    rows,
+    next: results?.results?.length > HISTORY_PAGE_SIZE ? JSON.stringify([last[dateField], last.id]) : null,
+  };
+}
+
+async function getHistory(env, userId, params) {
+  const sessionsCursor = pageCursor(params.get('sessionsBefore'));
+  const attemptsCursor = pageCursor(params.get('attemptsBefore'));
   const [sessionsResult, attemptsResult] = await Promise.all([
-    env.abrsm.prepare(
+    sessionsCursor && env.abrsm.prepare(
       `SELECT id, status, category, maximum_grade AS maximumGrade, requested_question_count AS requestedQuestionCount,
               question_count AS questionCount, question_form_counts_json AS questionFormCountsJson,
               question_skill_counts_json AS questionSkillCountsJson, practice_type AS practiceType,
               focus_skills_json AS focusSkillsJson,
               timed_mode AS timedMode, started_at AS startedAt,
               completed_at AS completedAt, score, attempt_count AS attemptCount, correct_count AS correctCount,
-              wrong_count AS wrongCount, created_at AS createdAt, updated_at AS updatedAt
-       FROM practice_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT ?`,
-    ).bind(userId, MAX_HISTORY_ROWS).all(),
-    env.abrsm.prepare(
+              wrong_count AS wrongCount, created_at AS createdAt,
+              COALESCE(revision_at, completed_at, started_at) AS updatedAt
+       FROM practice_sessions WHERE user_id = ? AND (started_at, id) < (?, ?)
+       ORDER BY started_at DESC, id DESC LIMIT ?`,
+    ).bind(userId, ...sessionsCursor, HISTORY_PAGE_SIZE + 1).all(),
+    attemptsCursor && env.abrsm.prepare(
       `SELECT id, session_id AS sessionId, question_id AS questionId, skill_id AS skillId,
               category, question_form AS questionForm, grade, was_correct AS wasCorrect,
               timed_out AS timedOut, selected_answer AS selectedAnswer, correct_answer AS correctAnswer,
               response_time_ms AS responseTimeMs, attempted_at AS attemptedAt, question_snapshot_json AS questionSnapshot
-       FROM practice_attempts WHERE user_id = ? ORDER BY attempted_at DESC LIMIT ?`,
-    ).bind(userId, MAX_HISTORY_ROWS).all(),
+       FROM practice_attempts WHERE user_id = ? AND (attempted_at, id) < (?, ?)
+       ORDER BY attempted_at DESC, id DESC LIMIT ?`,
+    ).bind(userId, ...attemptsCursor, HISTORY_PAGE_SIZE + 1).all(),
   ]);
+  const sessions = historyPage(sessionsResult, 'startedAt');
+  const attempts = historyPage(attemptsResult, 'attemptedAt');
   return {
-    sessions: (sessionsResult.results || []).map((session) => {
+    next: { sessions: sessions.next, attempts: attempts.next },
+    sessions: sessions.rows.map((session) => {
       let questionFormCounts = {};
       try { questionFormCounts = JSON.parse(session.questionFormCountsJson || '{}'); } catch (error) { questionFormCounts = {}; }
       let questionSkillCounts = {};
@@ -389,7 +436,7 @@ async function getHistory(env, userId) {
       const { questionFormCountsJson, questionSkillCountsJson, focusSkillsJson, ...rest } = session;
       return { ...rest, questionFormCounts, questionSkillCounts, focusSkills, practiceType: session.practiceType || 'test' };
     }),
-    attempts: (attemptsResult.results || []).map((attempt) => ({
+    attempts: attempts.rows.map((attempt) => ({
       ...attempt,
       wasCorrect: Boolean(attempt.wasCorrect),
       timedOut: Boolean(attempt.timedOut),
@@ -415,11 +462,12 @@ export default {
         return json({ ok: true, ...(await syncHistory(request, env, userId)) }, 200, request, env);
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/history') {
-        return json({ ok: true, ...(await getHistory(env, userId)) }, 200, request, env);
+        return json({ ok: true, ...(await getHistory(env, userId, url.searchParams)) }, 200, request, env);
       }
       return json({ error: 'Not found' }, 404, request, env);
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500;
+      if (status === 500) console.error({ event: 'history_request_failed', method: request.method, path: url.pathname, errorType: error?.name });
       return json({ error: status === 500 ? 'Internal server error' : error.message }, status, request, env);
     }
   },

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 globalThis.window = {};
 await import('../interval-matrix.js');
@@ -59,17 +60,64 @@ test('all question categories stay within the selected grade and have coherent a
   }
 });
 
-test('Grade 5 key-signature questions include raised double-sharp minor scale notation', () => {
-  const questions = [];
-  for (let seed = 1; seed <= 30; seed += 1) {
-    questions.push(...withSeed(seed, () => engine.createKeySignaturesTest(15, 5)));
+const { parseOnly } = createRequire(import.meta.url)('../vendor/abcjs-basic-min.js');
+
+test('minor scale notation cancels flats and preserves double sharps in every register', () => {
+  for (const [key, letter, accidental] of [
+    ['G♯ minor', 'F', 'dblsharp'],
+    ['D♯ minor', 'C', 'dblsharp'],
+    ['C minor', 'B', 'natural'],
+    ['E♭ minor', 'D', 'natural'],
+  ]) {
+    const base = engine.SCALE_TEMPLATES.find(({ minor }) => minor[0] === key);
+    for (const direction of ['ascending', 'descending']) {
+      for (const clef of ['bass', 'treble']) {
+        const question = engine.makeScaleQuestion({ base, type: 'harmonic-minor', direction, clef, useKeySignature: true });
+        const notes = parseOnly(question.notation.abc)[0].lines[0].staff[0].voices[0]
+          .filter((event) => event.el_type === 'note');
+        const leadingNote = notes[direction === 'ascending' ? 6 : 1].pitches[0];
+        assert.ok(leadingNote.name.toUpperCase().includes(letter), key);
+        assert.equal(leadingNote.accidental, accidental, key);
+      }
+    }
   }
-  const scales = questions.filter((question) => question.questionForm === 'scale-identification');
-  assert.ok(scales.length > 0, 'generator produced no scale identification questions');
-  assert.ok(scales.some((question) => /\^\^F/.test(question.notation.abc)),
-    'G♯ harmonic minor should spell its raised seventh as F double sharp');
-  assert.ok(scales.some((question) => /\^\^C/.test(question.notation.abc)),
-    'D♯ harmonic minor should spell its raised seventh as C double sharp');
+});
+
+test('tests do not repeat a musical prompt when answer options are shuffled', () => {
+  for (const [generate, grade, seed] of [
+    [engine.createKeySignaturesTest, 1, 1],
+    [engine.createTimeSignaturesTest, 5, 1],
+    [engine.createTonicTriadsTest, 5, 22],
+  ]) {
+    const test = withSeed(seed, () => generate(15, grade));
+    const prompts = test.map((q) => JSON.stringify([q.question, q.notation?.abc, q.timeSignaturePrompt?.label, q.image]));
+    assert.equal(new Set(prompts).size, test.length);
+  }
+});
+
+test('cadence chord choices use two complete bars and identify a unique imperfect cadence chord', () => {
+  const questions = Array.from({ length: 12 }, (_, index) => withSeed(index + 1, () => engine.createTonicTriadsTest(15, 5)))
+    .flat().filter((q) => q.questionForm === 'cadence-chord-choice');
+  assert.ok(questions.some((q) => q.question.includes('an imperfect cadence')));
+  for (const q of questions) {
+    const events = parseOnly(q.notation.abc)[0].lines[0].staff[0].voices[0];
+    const bars = [];
+    let duration = 0;
+    for (const event of events) {
+      if (event.el_type === 'note') duration += event.duration;
+      if (event.el_type === 'bar') {
+        bars.push(duration);
+        duration = 0;
+      }
+    }
+    assert.deepEqual(bars, [1, 1]);
+    if (q.question.includes('an imperfect cadence')) {
+      const noteName = events.filter((event) => event.el_type === 'note').at(-2).pitches[0].name[0].toUpperCase();
+      const possible = q.options.filter((option) => !option.startsWith('Dominant') &&
+        option.split(': ')[1].split(', ').some((note) => note[0] === noteName));
+      assert.deepEqual(possible, [q.correct]);
+    }
+  }
 });
 
 test('Grade 4 interval questions exclude chromatic qualities introduced at Grade 5', () => {

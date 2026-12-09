@@ -24,6 +24,10 @@ ENVIRONMENT = "production"
 ALLOWED_ORIGINS = "https://abrsm.huynq.me"
 GOOGLE_CLIENT_ID = "332675007349-ea6ka9lc0ov040la1sohp2mkr98vipiu.apps.googleusercontent.com"
 
+[env.production.observability]
+enabled = true
+head_sampling_rate = 0.1
+
 [[env.production.d1_databases]]
 binding = "abrsm"
 database_name = "abrsm"

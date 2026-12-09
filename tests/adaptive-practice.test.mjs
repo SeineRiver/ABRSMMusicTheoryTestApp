@@ -33,9 +33,10 @@ test('recent practice mistakes keep only the latest outcome for questions in the
   for (let index = 0; index < 11; index += 1) {
     const id = `s${index}`;
     sessions.push({ id, startedAt: new Date(Date.UTC(2026, 0, index + 1)).toISOString() });
-    attempts.push(attempt(`a${index}`, id, 'terms.crescendo', 'terms', false, new Date(Date.UTC(2026, 0, index + 1)).toISOString()));
+    attempts.push(attempt(`a${index}`, id, 'terms.crescendo', 'terms', false, new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+      { questionSnapshot: { question: `Question ${index}`, category: 'terms' } }));
   }
-  attempts.push(attempt('fixed', 's10', 'terms.crescendo', 'terms', true, '2026-01-12T00:00:00Z', { questionId: 'q-a10' }));
+  attempts.push(attempt('fixed', 's10', 'terms.crescendo', 'terms', true, '2026-01-12T00:00:00Z', { questionId: 'old-version-id', questionSnapshot: { question: 'Question 10', category: 'terms' } }));
   const misses = recentMistakeAttempts({ sessions, attempts });
   assert.equal(misses.length, 9);
   assert.equal(misses.some((entry) => entry.sessionId === 's0'), false);

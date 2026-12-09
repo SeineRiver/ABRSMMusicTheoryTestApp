@@ -1,9 +1,13 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.0';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.0';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.0';
-import { categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js?v=2.8.0';
-import { APP_VERSION } from './config.js?v=2.8.0';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.1';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.1';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.1';
+import {
+  categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
+  isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
+} from './question-review.js?v=2.8.1';
+import { APP_VERSION } from './config.js?v=2.8.1';
 import { state } from './state.js';
+import { stableQuestionSnapshot } from './question-bank.js';
 import {
   CURRICULUM,
   REST_DURATIONS,
@@ -14,12 +18,9 @@ import {
   createTimeSignaturesTest,
   createTonicTriadsTest,
   formatKeySignatureAnswer,
-  formatChordFunctionAnswer,
   formatPitchName,
-  formatRestAnswers,
-  formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js?v=2.8.0';
+} from './quiz-engine.js?v=2.8.1';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -37,7 +38,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.0';
+} from './history.js?v=2.8.1';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -71,6 +72,21 @@ function renderAuthState() {
     signIn.classList.toggle('hidden', !authState.googleReady);
     signOut.classList.add('hidden');
   }
+}
+
+function renderHistorySaveStatus() {
+  const status = $('history-save-status');
+  if (!status) return;
+  let message = '';
+  if (authState.storageIssue) {
+    message = 'This browser could not save your history on this device.';
+  } else if (authState.syncIssue === 'sign-in') {
+    message = 'Sign in again to sync your history.';
+  } else if (authState.syncIssue) {
+    message = 'History sync is pending. The quiz will retry when you reconnect.';
+  }
+  status.textContent = message;
+  status.classList.toggle('hidden', !message);
 }
 
 function setActiveCategory(category) {
@@ -342,6 +358,8 @@ function renderQuestion() {
     button.dataset.answer = optionValue;
     const letter = String.fromCharCode(65 + index);
     button.setAttribute('aria-label', `Option ${letter}: ${optionValue}`);
+    const label = document.createElement('strong');
+    label.textContent = `${letter}.`;
     // Measure notation only after its button has joined the answer grid.
     answers.appendChild(button);
     if (item.answerType === 'notation-choice') {
@@ -354,15 +372,19 @@ function renderQuestion() {
       renderNotation(button.querySelector('.answer-notation'), makeIntervalOptionNotation(item, option), 240);
     } else if (item.category === 'pitches') {
       button.classList.add('pitch-answer-option');
-      button.innerHTML = `<strong>${letter}.</strong> ${option}`;
+      button.append(label, document.createTextNode(` ${optionValue}`));
     } else if (item.questionForm === 'rhythm-grouping') {
       button.classList.add('rhythm-grouping-answer-option');
-      button.innerHTML = `<strong class="answer-choice-label">${letter}.</strong><span class="rhythm-grouping-label">${optionValue}</span>`;
+      label.className = 'answer-choice-label';
+      const description = document.createElement('span');
+      description.className = 'rhythm-grouping-label';
+      description.textContent = optionValue;
+      button.append(label, description);
     } else if (item.category === 'time-signatures' && !item.answerType && item.questionForm !== 'irregular-division') {
       button.classList.add('time-signature-answer-option');
       button.innerHTML = `<strong class="answer-choice-label">${letter}.</strong>${timeSignatureMarkMarkup({ label: option })}`;
     } else {
-      button.innerHTML = `<strong>${letter}.</strong> ${optionValue}`;
+      button.append(label, document.createTextNode(` ${optionValue}`));
     }
     button.addEventListener('click', () => chooseAnswer(button, optionValue));
   });
@@ -721,7 +743,7 @@ function recentWrongQuestionGroups() {
   return [...categories.entries()].map(([category, categoryAttempts]) => {
     const questions = categoryAttempts
       .map(questionFromHistoryAttempt)
-      .filter((item) => item.question && (item.options?.length || item.answerType));
+      .filter(isReplayableQuestion);
     return { category, questions, latestAt: Math.max(...categoryAttempts.map((attempt) => recordTimestamp(attempt, ['attemptedAt']))) };
   })
     .filter((group) => group.questions.length > 0)
@@ -737,18 +759,7 @@ function practiceQuestionIdentity(question) {
   const snapshot = typeof question.questionSnapshot === 'string'
     ? (() => { try { return JSON.parse(question.questionSnapshot); } catch (error) { return {}; } })()
     : question.questionSnapshot || question;
-  return JSON.stringify([
-    question.category || snapshot.category || '',
-    question.questionForm || snapshot.questionForm || '',
-    question.question || snapshot.question || question.questionId || question.id || '',
-    snapshot.image || '',
-    snapshot.notation || null,
-    snapshot.timeSignaturePrompt || null,
-    snapshot.timeSignature || null,
-    snapshot.triadMode || '',
-    snapshot.triadFunction || '',
-    snapshot.triad || null,
-  ]);
+  return snapshot.question ? stableQuestionSnapshot(snapshot) : question.questionId || question.id || '';
 }
 
 function appendMisconceptionPattern(parent, pattern, style = 'secondary-button') {
@@ -908,7 +919,10 @@ function renderStatsView() {
   if (misconceptionStatus) misconceptionStatus.textContent = '';
   const sessions = testStats(practiceHistory);
   const syncStatus = $('stats-sync-status');
-  syncStatus.textContent = authState.lastSync ? `Last synced ${formatTestDate(authState.lastSync)}.`
+  syncStatus.textContent = authState.storageIssue ? 'This browser could not save your history on this device.'
+    : authState.syncIssue === 'sign-in' ? 'Sign in again to sync your history.'
+    : authState.syncIssue ? 'History sync is pending.'
+    : authState.lastSync ? `Last synced ${formatTestDate(authState.lastSync)}.`
     : authState.idToken ? 'Saved on this device. Account sync runs when connected.'
       : 'Saved on this device. Sign in to sync across devices.';
   if (!sessions.length) {
@@ -1013,6 +1027,10 @@ function renderStatsView() {
     const status = session.status === 'completed' ? 'Completed'
       : session.id === state.sessionId && !state.sessionCompleted ? 'In progress' : 'Incomplete';
     progressCell.textContent = `${status} · ${session.answered}/${session.total}${session.maximumGrade ? ` · Grade ${session.maximumGrade}` : ''}`;
+    const details = document.createElement('span');
+    details.className = 'stats-mobile-details';
+    details.append(date.cloneNode(true), document.createTextNode(progressCell.textContent));
+    categoryCell.appendChild(details);
 
     const scoreCell = document.createElement('td');
     scoreCell.className = 'stats-table-score';
@@ -1069,7 +1087,7 @@ function openHistoryView(view) {
     void refreshPracticeHistory().then((result) => {
       if (visibleScreen() !== view) return;
       renderActiveHistoryView();
-      if (view === 'stats' && !result.synced.synced) {
+      if (view === 'stats' && !result.synced.synced && !authState.storageIssue) {
         $('stats-sync-status').textContent = result.synced.status === 401
           ? 'Saved on this device. Sign in again to sync your account.'
           : 'Saved on this device. Sync will retry when a connection is available.';
@@ -1124,17 +1142,17 @@ function createAdaptivePractice() {
     const generator = generators[category];
     return generator ? generator(generationCount, generationGrade) : [];
   });
-  const attemptedQuestionIds = new Set(practiceHistory.attempts.map((attempt) => attempt.questionId).filter(Boolean));
+  const attemptedQuestionIds = new Set(practiceHistory.attempts.flatMap((attempt) => [attempt.questionId, practiceQuestionIdentity(attempt)]));
   const missedQuestions = recentMistakeAttempts(practiceHistory).map((attempt) => ({
     ...questionFromHistoryAttempt(attempt),
     questionId: attempt.questionId,
     skillId: attempt.skillId,
     attemptedAt: attempt.attemptedAt,
     userAnswer: null,
-  })).filter((question) => question.question && (question.options?.length || question.answerType));
+  })).filter(isReplayableQuestion);
   const questions = buildAdaptiveQuestionSet({
     rankedSkills,
-    freshQuestions,
+    freshQuestions: freshQuestions.filter((question) => !attemptedQuestionIds.has(practiceQuestionIdentity(question))),
     missedQuestions,
     attemptedQuestionIds,
     questionCount: state.questionCount,
@@ -1845,17 +1863,20 @@ function renderResults() {
     const label = item.grade
       ? `Grade ${item.grade} · ${categoryLabel(item.category)}`
       : categoryLabel(item.category);
-    const userAnswer = item.answerType === 'key-signature' ? formatKeySignatureAnswer(item.userAnswer) : item.answerType === 'rest-identification' ? formatRestAnswers(item.userAnswer) : item.answerType === 'tonic-triad' ? formatTonicTriadAnswer(item.userAnswer) : item.answerType === 'chord-function-labeling' ? formatChordFunctionAnswer(item.userAnswer) : item.userAnswer;
-    const correctAnswer = item.answerType === 'key-signature' ? formatKeySignatureAnswer(item.correct) : item.answerType === 'rest-identification' ? formatRestAnswers(item.correct) : item.answerType === 'tonic-triad' ? formatTonicTriadAnswer(item.correct) : item.answerType === 'chord-function-labeling' ? formatChordFunctionAnswer(item.correct) : item.correct;
-    card.innerHTML = `<h3>${label} · ${item.question}</h3>${item.notation ? '<div class="review-notation" role="img"></div>' : item.image ? `<img class="review-image" src="${item.image}" alt="Musical notation for the question" />` : ''}<p><strong>Your answer:</strong> ${userAnswer || 'No answer'}</p><p><strong>Correct answer:</strong> ${correctAnswer}</p><p class="review-explanation"><strong>Explanation:</strong> ${item.explanation}</p>`;
+    const heading = document.createElement('h3');
+    heading.textContent = `${label} · ${item.question}`;
+    card.appendChild(heading);
+    review.appendChild(card);
+    appendHistoryVisual(card, item);
+    appendReviewedAnswer(card, item, 'Your answer', item.userAnswer);
+    appendReviewedAnswer(card, item, 'Correct answer', item.correct);
+    appendHistoryParagraph(card, 'Explanation', item.explanation).className = 'review-explanation';
     const wrongReason = document.createElement('p');
     wrongReason.className = 'review-wrong-explanation';
     const wrongLabel = document.createElement('strong');
     wrongLabel.textContent = item.userAnswer === null || item.userAnswer === undefined ? 'Review:' : `Why “${formatHistoryAnswer(item, item.userAnswer)}” is wrong:`;
     wrongReason.append(wrongLabel, document.createTextNode(` ${buildWrongAnswerExplanation(item, item.userAnswer)}`));
     card.appendChild(wrongReason);
-    if (item.notation) renderNotation(card.querySelector('.review-notation'), item.notation, 250);
-    review.appendChild(card);
   });
 }
 
@@ -1871,7 +1892,10 @@ function initializeQuizApp() {
   Object.assign(state, loadPreferences());
   configureAuthUI({ renderAuthState, setAuthMessage });
   initializeHistorySync();
-  window.addEventListener('abrsm-history-changed', renderActiveHistoryView);
+  window.addEventListener('abrsm-history-changed', () => {
+    renderActiveHistoryView();
+    renderHistorySaveStatus();
+  });
 
   $('settings-button')?.addEventListener('click', () => {
     if ($('settings-screen')?.classList.contains('hidden')) openSettings();

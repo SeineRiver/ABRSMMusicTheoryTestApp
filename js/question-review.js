@@ -179,9 +179,37 @@ function historySnapshotForAttempt(attempt) {
   return snapshot && typeof snapshot === 'object' ? snapshot : {};
 }
 
+function restoreClefOptions(item) {
+  const melody = item.notation?.abc?.split('\n').at(-1);
+  const validClefs = ['treble', 'bass', 'alto', 'tenor'];
+  if (!melody || !validClefs.includes(item.targetClef) || !item.options?.length) return null;
+  const tokens = melody.trim().split(/\s+/).map((token) => /^([_^=]*)([A-Ga-g])([,']*)4$/.exec(token));
+  if (tokens.some((token) => !token)) return null;
+  const choices = {};
+  for (const label of item.options) {
+    const shift = item.optionShifts?.[label];
+    if (!Number.isInteger(shift) || Math.abs(shift) > 2 || !/^[A-D]$/.test(label)) return null;
+    const notes = tokens.map(([, accidental, letter, marks]) => {
+      const octave = (letter === letter.toUpperCase() ? 4 : 5)
+        + [...marks].reduce((sum, mark) => sum + (mark === "'" ? 1 : -1), shift);
+      const pitch = octave <= 4 ? letter.toUpperCase() + ','.repeat(4 - octave)
+        : letter.toLowerCase() + "'".repeat(octave - 5);
+      return `${accidental}${pitch}4`;
+    });
+    choices[label] = {
+      abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${item.targetClef}\n${notes.join(' ')}`,
+      alt: `Melody in ${item.targetClef} clef`,
+    };
+  }
+  return choices;
+}
+
 function questionFromHistoryAttempt(attempt) {
   const snapshot = historySnapshotForAttempt(attempt);
-  const correct = deserializeHistoryValue(attempt?.correctAnswer);
+  const decoded = deserializeHistoryValue(attempt?.correctAnswer);
+  const builder = ['tonic-triad', 'rest-identification', 'chord-function-labeling'].includes(snapshot.answerType);
+  const correct = builder && decoded && typeof decoded === 'object'
+    ? JSON.stringify(decoded) : attempt?.correctAnswer ?? null;
   const category = snapshot.category || attempt?.category || 'terms';
   const question = snapshot.question || `${categoryLabel(category)} question`;
   const questionForm = snapshot.questionForm || attempt?.questionForm || 'history-review';
@@ -194,14 +222,32 @@ function questionFromHistoryAttempt(attempt) {
     correct,
     answer: correct,
     userAnswer: null,
-    restCount: snapshot.restCount ?? (Array.isArray(correct) ? correct.length : undefined),
+    restCount: snapshot.restCount ?? (Array.isArray(decoded) ? decoded.length : undefined),
   };
+  if (item.answerType === 'notation-choice' && !item.optionNotations) item.optionNotations = restoreClefOptions(item);
+  if (item.questionForm === 'named-interval' && !item.interval) {
+    item.interval = globalThis.window?.ABRSM_INTERVALS?.find(({ name }) => item.question.startsWith(`What is the ${name} above`));
+  }
   if (!item.explanation) {
     item.explanation = typeof correct === 'string'
       ? buildExplanation(question, correct)
       : `The correct answer is “${formatHistoryAnswer(item, correct)}”.`;
   }
   return ensureQuestionMetadata(item);
+}
+
+function isReplayableQuestion(item) {
+  if (!item.question || item.correct === null) return false;
+  // Old cadence prompts did not specify enough harmony to grade a replay.
+  if (item.questionForm === 'cadence-chord-choice' && item.question.startsWith('Which chord would form ')) return false;
+  if (item.answerType === 'notation-choice') {
+    return Boolean(item.options?.length && item.options.every((option) => item.optionNotations?.[option]?.abc));
+  }
+  if (item.answerType === 'tonic-triad') return Boolean(item.triad);
+  if (item.answerType === 'rest-identification') return item.restCount > 0;
+  if (item.questionForm === 'named-interval') return Boolean(item.interval && item.notation?.root && item.options?.length);
+  if (['key-signature', 'chord-function-labeling'].includes(item.answerType)) return true;
+  return Boolean(item.options?.length);
 }
 
 function historyLabelForItem(item) {
@@ -235,6 +281,18 @@ function appendHistoryParagraph(card, label, value) {
   strong.textContent = `${label}:`;
   paragraph.append(strong, document.createTextNode(` ${value || 'No answer'}`));
   card.appendChild(paragraph);
+  return paragraph;
+}
+
+function appendReviewedAnswer(card, item, label, value) {
+  appendHistoryParagraph(card, label, formatHistoryAnswer(item, value));
+  const notation = item.optionNotations?.[value];
+  if (!notation) return;
+  const score = document.createElement('div');
+  score.className = 'review-notation';
+  score.setAttribute('role', 'img');
+  card.appendChild(score);
+  renderNotation(score, notation, 320);
 }
 
 function appendHistoryAttempt(parent, attempt) {
@@ -246,8 +304,8 @@ function appendHistoryAttempt(parent, attempt) {
   card.appendChild(heading);
   parent.appendChild(card);
   appendHistoryVisual(card, item);
-  appendHistoryParagraph(card, 'Your answer', formatHistoryAnswer(item, deserializeHistoryValue(attempt.selectedAnswer)));
-  appendHistoryParagraph(card, 'Correct answer', formatHistoryAnswer(item, item.correct));
+  appendReviewedAnswer(card, item, 'Your answer', deserializeHistoryValue(attempt.selectedAnswer));
+  appendReviewedAnswer(card, item, 'Correct answer', item.correct);
   const explanation = document.createElement('p');
   explanation.className = 'review-explanation';
   const explanationLabel = document.createElement('strong');
@@ -271,4 +329,8 @@ function appendHistoryAttempt(parent, attempt) {
   return card;
 }
 
-export { categoryLabel, deserializeHistoryValue, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt };
+export {
+  categoryLabel, deserializeHistoryValue, formatHistoryAnswer, buildWrongAnswerExplanation,
+  questionFromHistoryAttempt, isReplayableQuestion, appendHistoryAttempt,
+  appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
+};

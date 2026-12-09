@@ -1,3 +1,5 @@
+import { stableQuestionSnapshot } from './question-bank.js';
+
 const RECENCY_WEIGHTS = [25, 15, 10, 9.5, 8.5, 7.5, 7, 6.5, 6, 5];
 
 function timestamp(value) {
@@ -104,7 +106,10 @@ function recentMistakeAttempts(history, maxSessionsPerCategory = 10) {
     const category = attempt.category || 'terms';
     const sessionId = attempt.sessionId || attempt.id;
     if (!recentSessionKeys.has(`${category}::${sessionId}`)) return;
-    const questionId = attempt.questionId || attempt.id;
+    const snapshot = questionSnapshot(attempt);
+    const questionId = snapshot.question
+      ? stableQuestionSnapshot({ ...snapshot, category, questionForm: snapshot.questionForm || attempt.questionForm })
+      : attempt.questionId || attempt.id;
     if (!latestByQuestion.has(questionId)) latestByQuestion.set(questionId, attempt);
   });
   return [...latestByQuestion.values()].filter((attempt) => !attempt.wasCorrect);

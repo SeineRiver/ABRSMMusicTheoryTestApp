@@ -130,7 +130,9 @@ function renderNotation(element, notation, width) {
 }
 
 function timeSignatureMarkMarkup(signature) {
-  const [top, bottom] = signature.label.split('/');
+  const parts = /^(\d{1,2})\/(\d{1,2})$/.exec(signature?.label);
+  if (!parts) return '';
+  const [, top, bottom] = parts;
   const markType = signature.label === '4/4' ? ' common-time' : signature.label === '2/2' ? ' alla-breve' : '';
   const ariaLabel = signature.label === '4/4' ? 'Common time, 4/4' : signature.label === '2/2' ? 'Alla breve, 2/2' : signature.label;
   const content = signature.label === '4/4' || signature.label === '2/2' ? 'C' : `<span>${top}</span><span>${bottom}</span>`;

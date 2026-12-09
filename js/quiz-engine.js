@@ -796,9 +796,9 @@ function makeCadenceChordChoiceQuestion() {
   const template = randomFrom(SCALE_TEMPLATES.filter(({ major }) => ['C major', 'G major', 'D major', 'F major'].includes(major[0])));
   const [keyName, key, notes] = template.major;
   const cadence = randomFrom([
-    { name: 'perfect cadence', degree: 5, chord: 'Dominant (V)', resolution: 'to the tonic (I)' },
-    { name: 'plagal cadence', degree: 4, chord: 'Subdominant (IV)', resolution: 'to the tonic (I)' },
-    { name: 'imperfect cadence', degree: 1, chord: 'Tonic (I)', resolution: 'to the dominant (V)' },
+    { name: 'perfect cadence', degree: 5, last: 1, cue: 6, progression: 'V–I' },
+    { name: 'plagal cadence', degree: 4, last: 1, cue: 3, progression: 'IV–I' },
+    { name: 'imperfect cadence', degree: 1, last: 5, cue: 2, progression: 'I–V' },
   ]);
   const triad = (degree) => [0, 2, 4].map((offset) => notes[(degree - 1 + offset) % 7]);
   const chordLabels = [
@@ -807,28 +807,38 @@ function makeCadenceChordChoiceQuestion() {
     `Subdominant (IV): ${triad(4).map(formatPitchName).join(', ')}`,
     `Dominant (V): ${triad(5).map(formatPitchName).join(', ')}`,
   ];
-  const answer = chordLabels.find((label) => label.startsWith(cadence.chord));
-  const cadenceNote = cadence.degree === 1 ? notes[4] : notes[0];
-  const optionExplanations = Object.fromEntries(chordLabels.filter((label) => label !== answer).map((label) => [
-    label,
-    `${label.split(':')[0]} is not the chord function this cadence needs. The melody ends on ${formatPitchName(cadenceNote)}; for a ${cadence.name}, use ${answer}.`,
-  ]));
-  const melody = [notes[0], notes[1], notes[2], notes[4], notes[3], notes[2], notes[1], cadenceNote];
-  const abcNotes = melody.map((note, index) => `${noteToAbc(note, index > 3 ? 5 : 4)}2`).join(' ');
-  const preceding = cadence.degree === 5 ? 'The dominant chord contains scale degree 7, which leads up to the tonic.'
-    : cadence.degree === 4 ? 'The subdominant moves naturally toward the tonic at the end of a plagal cadence.'
-      : 'An imperfect cadence ends on the dominant, so the chord before it is the tonic.';
+  const degrees = [1, 2, 4, 5];
+  const answer = chordLabels[degrees.indexOf(cadence.degree)];
+  const lastChord = chordLabels[degrees.indexOf(cadence.last)].split(':')[0];
+  const cueNote = formatPitchName(notes[cadence.cue]);
+  const optionExplanations = Object.fromEntries(chordLabels.flatMap((label, index) => {
+    const degree = degrees[index];
+    if (degree === cadence.degree) return [];
+    const reason = triad(degree).includes(notes[cadence.cue])
+      ? `${label.split(':')[0]} contains ${cueNote}, but it does not form the requested cadence with ${lastChord}.`
+      : `${label.split(':')[0]} does not contain the penultimate melody note, ${cueNote}.`;
+    return [[label, `${reason} Choose ${answer}.`]];
+  }));
+  const melody = [0, 1, 2, 4, 3, 2, cadence.cue, cadence.last - 1];
+  const signature = KEY_SIGNATURES.find((entry) => entry.key === keyName);
+  const tonicIndex = NOTE_LETTERS.indexOf(notes[0][0]);
+  const tokens = melody.map((degree) => {
+    const octave = (tonicIndex >= 4 ? 3 : 4) + Math.floor((tonicIndex + degree) / 7);
+    return `${chordNoteToAbc(notes[degree], octave, signature)}2`;
+  });
+  const abcNotes = [tokens.slice(0, 4), tokens.slice(4)].map((bar) => bar.join(' ')).join('|');
+  const cadenceName = cadence.last === 5 ? 'an imperfect cadence' : `a ${cadence.name}`;
   return {
     id: `cadence-chord-${key}-${cadence.degree}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'tonic-triads',
     questionForm: 'cadence-chord-choice',
     grade: 5,
-    question: `Which chord would form a ${cadence.name} (${cadence.resolution}) with the final note of this ${keyName} melody?`,
+    question: `The final note of this ${keyName} melody is harmonised by ${lastChord}. Which chord fits the penultimate note and forms ${cadenceName}?`,
     answer,
     correct: answer,
     options: shuffle(chordLabels),
     optionExplanations,
-    explanation: `The final melody note is ${formatPitchName(cadenceNote)}, which is ${cadence.degree === 1 ? 'the dominant' : 'the tonic'} in ${keyName}. A ${cadence.name} uses ${cadence.degree === 5 ? 'V–I' : cadence.degree === 4 ? 'IV–I' : 'I–V'}, so choose ${answer}. ${preceding} The note names in the chord are listed in the answer; build each triad by taking alternate notes from the key's scale.`,
+    explanation: `The penultimate note is ${cueNote}. Choose ${answer} to form ${cadence.progression} with ${lastChord}.${cadence.last === 5 ? ' An imperfect cadence ends on V. Of the chords that can lead into V here, only I contains this melody note.' : ''}`,
     image: null,
     notation: { abc: `X:1\nM:4/4\nL:1/8\nK:${key}\nV:1 clef=treble\n${abcNotes}|]`, alt: `Short melody in ${keyName}` },
     userAnswer: null,
@@ -1315,7 +1325,8 @@ function makeScaleNotation(scale, direction, clef, useKeySignature) {
       if (direction === 'ascending' && currentLetter <= previousLetter) octave += 1;
       if (direction === 'descending' && currentLetter >= previousLetter) octave -= 1;
     }
-    return `${noteToAbc(scaleNoteWithAccidental(note, useKeySignature, scale.signatureNotes), octave)}4`;
+    const pitch = useKeySignature ? chordNoteToAbc(note, octave, scale.signature) : noteToAbc(note, octave);
+    return `${pitch}4`;
   });
   const key = useKeySignature ? scale.key : 'C';
   return {
@@ -1324,13 +1335,17 @@ function makeScaleNotation(scale, direction, clef, useKeySignature) {
   };
 }
 
-function makeScaleQuestion() {
-  const base = randomFrom(SCALE_TEMPLATES);
-  const isMajor = Math.random() < 0.5;
+function makeScaleQuestion({
+  base = randomFrom(SCALE_TEMPLATES),
+  type = Math.random() < 0.5 ? 'major' : randomFrom(['harmonic-minor', 'melodic-minor']),
+  direction = randomFrom(['ascending', 'descending']),
+  clef = randomFrom(['treble', 'bass']),
+  useKeySignature = Math.random() < 0.5,
+} = {}) {
+  const isMajor = type === 'major';
   const [majorName, majorKey, majorNotes] = base.major;
   const [minorName, minorKey, naturalMinorNotes] = base.minor;
-  const signatureNotes = KEY_SIGNATURES.find(({ key }) => key === majorName)?.notes || [];
-  const type = isMajor ? 'major' : randomFrom(['harmonic-minor', 'melodic-minor']);
+  const signature = KEY_SIGNATURES.find(({ key }) => key === majorName);
   const scaleGrade = isMajor
     ? CURRICULUM.keyGrades[majorName]
     : Math.max(type === 'melodic-minor' ? 3 : 2, CURRICULUM.keyGrades[minorName]);
@@ -1338,7 +1353,7 @@ function makeScaleQuestion() {
   const minorQuality = type === 'harmonic-minor' ? 'harmonic minor' : 'melodic minor';
   const minorEquivalent = `${minorTonic} ${randomFrom(['harmonic minor', 'melodic minor'])}`;
   const scale = isMajor
-    ? { name: majorName, answer: majorName, equivalent: minorEquivalent, key: majorKey, notes: majorNotes, naturalNotes: majorNotes, signatureNotes, type }
+    ? { name: majorName, answer: majorName, equivalent: minorEquivalent, key: majorKey, notes: majorNotes, naturalNotes: majorNotes, signature, type }
     : {
       name: `${minorTonic} ${minorQuality}`,
       answer: `${minorTonic} ${minorQuality}`,
@@ -1353,12 +1368,9 @@ function makeScaleQuestion() {
         return note;
       }),
       naturalNotes: naturalMinorNotes,
-      signatureNotes,
+      signature,
       type,
     };
-  const direction = randomFrom(['ascending', 'descending']);
-  const clef = randomFrom(['treble', 'bass']);
-  const useKeySignature = Math.random() < 0.5;
   const relativeOption = isMajor ? minorEquivalent : majorName;
   const parallelOption = isMajor
     ? `${majorName.replace(/ major$/, '')} ${randomFrom(['harmonic minor', 'melodic minor'])}`
@@ -1714,6 +1726,8 @@ function formatChordFunctionAnswer(answer) {
 export {
   CURRICULUM,
   REST_DURATIONS,
+  SCALE_TEMPLATES,
+  makeScaleQuestion,
   createIntervalsTest,
   createKeySignaturesTest,
   createPitchesTest,

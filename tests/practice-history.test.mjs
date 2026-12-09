@@ -15,7 +15,7 @@ globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visib
 const history = await import('../js/history.js');
 const { state } = await import('../js/state.js');
 const { testStats, testQuestionsHref, questionFormPerformance } = await import('../js/practice-stats.js');
-const { questionFromHistoryAttempt, formatHistoryAnswer, buildWrongAnswerExplanation } = await import('../js/question-review.js');
+const { questionFromHistoryAttempt, isReplayableQuestion, formatHistoryAnswer, buildWrongAnswerExplanation } = await import('../js/question-review.js');
 
 const session = (id, extra = {}) => ({ id, category: 'terms', status: 'completed', startedAt: '2026-11-13T08:00:00Z', questionCount: 2, attemptCount: 2, correctCount: 1, wrongCount: 1, ...extra });
 const attempt = (id, sessionId, extra = {}) => ({ id, sessionId, questionId: `q-${id}`, skillId: 'terms.test', category: 'terms', wasCorrect: false, attemptedAt: '2026-11-13T08:01:00Z', questionSnapshot: { question: 'Saved question?', category: 'terms', grade: 2 }, selectedAnswer: 'wrong', correctAnswer: 'right', ...extra });
@@ -158,6 +158,34 @@ test('review formats saved builder answers from JSON snapshots', () => {
   assert.equal(formatHistoryAnswer(restItem, restItem.correct), 'Rest 1: minim rest');
 });
 
+test('replayed builders use the same answer representation as fresh submissions', () => {
+  for (const [answerType, answer] of [
+    ['tonic-triad', { signature: 'none', notes: ['C', 'E', 'G'] }],
+    ['rest-identification', [{ units: 16, dotted: false }]],
+    ['chord-function-labeling', ['V', 'I', 'IV']],
+  ]) {
+    const saved = questionFromHistoryAttempt({
+      correctAnswer: JSON.stringify(answer),
+      questionSnapshot: { question: 'Replay', answerType },
+    });
+    assert.equal(saved.correct, JSON.stringify(answer));
+  }
+});
+
+test('older clef-transposition attempts regenerate their original answer scores', () => {
+  const saved = questionFromHistoryAttempt({
+    correctAnswer: 'B',
+    questionSnapshot: {
+      question: 'Transpose the melody one octave lower', answerType: 'notation-choice',
+      options: ['A', 'B'], optionShifts: { A: 0, B: -1 }, targetClef: 'bass',
+      notation: { abc: 'X:1\nM:none\nL:1/4\nK:C\nV:1 clef=treble\n^C4 d4 _E4 F4' },
+    },
+  });
+  assert.ok(isReplayableQuestion(saved));
+  assert.match(saved.optionNotations.B.abc, /\^C,4 D4 _E,4 F,4$/);
+  assert.equal(isReplayableQuestion({ ...saved, optionNotations: null }), false);
+});
+
 test('offline work stays local and retries successfully when connectivity returns', async () => {
   window.ABRSM_HISTORY_API_URL = 'https://example.test/api/v1/history/sync';
   Object.assign(history.authState, { idToken: 'test-token', userId: 'google:test' });
@@ -182,7 +210,7 @@ test('offline work stays local and retries successfully when connectivity return
   assert.equal(uploaded.sessions[0].wrongCount, 1);
 });
 
-test('sync batches all retained attempts within the API request limit', async () => {
+test('sync batches pending attempts and leaves acknowledged history out of subsequent writes', async () => {
   window.ABRSM_HISTORY_API_URL = 'https://example.test/api/v1/history/sync';
   history.authState.idToken = 'test-token';
   history.practiceHistory.sessions = [session('s')];
@@ -191,8 +219,29 @@ test('sync batches all retained attempts within the API request limit', async ()
   window.fetch = async (url, options) => { const body = JSON.parse(options.body); batches.push(body); return response({ syncedSessions: body.sessions.length, syncedAttempts: body.attempts.length }); };
   const result = await history.syncPracticeHistory();
   assert.equal(result.syncedAttempts, 4500);
-  assert.deepEqual(batches.map(b => b.attempts.length), [2000, 2000, 500]);
+  assert.deepEqual(batches.map(b => b.attempts.length), Array(45).fill(100));
   assert.equal(batches.reduce((sum, b) => sum + b.sessions.length, 0), 1);
+  assert.equal((await history.syncPracticeHistory()).syncedAttempts, 0);
+  assert.equal(batches.length, 45);
+});
+
+test('history downloads pages and avoids uploading acknowledged remote rows', async () => {
+  window.ABRSM_HISTORY_API_URL = 'https://example.test/api/v1/history/sync';
+  Object.assign(history.authState, { idToken: 'test-token', userId: 'google:test' });
+  const urls = [];
+  window.fetch = async (url, options) => {
+    assert.equal(options.method, undefined);
+    urls.push(new URL(url));
+    return urls.length === 1
+      ? response({ sessions: [session('s')], attempts: [attempt('a', 's')], next: { attempts: 'cursor' } })
+      : response({ sessions: [], attempts: [attempt('b', 's')], next: {} });
+  };
+  const result = await history.refreshPracticeHistory();
+  assert.equal(result.synced.synced, true);
+  assert.equal(urls.length, 2);
+  assert.equal(urls[1].searchParams.get('sessionsBefore'), '-');
+  assert.equal(urls[1].searchParams.get('attemptsBefore'), 'cursor');
+  assert.equal(history.practiceHistory.attempts.length, 2);
 });
 
 test('remote merging preserves answers recorded while the history request is in flight', async () => {

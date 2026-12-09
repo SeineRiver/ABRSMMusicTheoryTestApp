@@ -7,10 +7,11 @@ const PREFERENCES_STORAGE_KEY = 'abrsm-music-theory-quiz-preferences-v1';
 const PRACTICE_HISTORY_STORAGE_KEY = 'abrsm-music-theory-quiz-history-v1';
 const MAX_LOCAL_SESSIONS = 100;
 const MAX_LOCAL_ATTEMPTS = 5000;
-const MAX_SYNC_ATTEMPTS = 2000;
+const MAX_SYNC_SESSIONS = 100;
+const MAX_SYNC_ATTEMPTS = 100;
 const QUESTION_COUNT_OPTIONS = Object.freeze([5, 10, 15]);
 const DEFAULT_QUESTION_COUNT = 15;
-const authState = { idToken: null, userId: null, email: null, name: null, lastSync: null, googleReady: false };
+const authState = { idToken: null, userId: null, email: null, name: null, lastSync: null, syncIssue: null, googleReady: false };
 const authUi = { renderAuthState() {}, setAuthMessage() {} };
 
 function configureAuthUI(callbacks = {}) {
@@ -99,13 +100,20 @@ function decodeJwtPayloadForDisplay(token) {
 function savePracticeHistory() {
   try {
     practiceHistory.version = 1;
-    practiceHistory.sessions = practiceHistory.sessions
-      .sort((a, b) => recordTimestamp(b, ['startedAt']) - recordTimestamp(a, ['startedAt'])).slice(0, MAX_LOCAL_SESSIONS);
-    practiceHistory.attempts = practiceHistory.attempts
-      .sort((a, b) => recordTimestamp(b, ['attemptedAt']) - recordTimestamp(a, ['attemptedAt'])).slice(0, MAX_LOCAL_ATTEMPTS);
+    const keepPending = Boolean(practiceHistory.ownerId || currentHistoryToken() || window.ABRSM_HISTORY_USER_ID);
+    practiceHistory.attempts.sort((a, b) => recordTimestamp(b, ['attemptedAt']) - recordTimestamp(a, ['attemptedAt']));
+    practiceHistory.attempts = practiceHistory.attempts.filter((record, index) =>
+      index < MAX_LOCAL_ATTEMPTS || (keepPending && !record.synced));
+    const pendingParents = new Set(keepPending
+      ? practiceHistory.attempts.filter((record) => !record.synced).map((record) => record.sessionId) : []);
+    practiceHistory.sessions.sort((a, b) => recordTimestamp(b, ['startedAt']) - recordTimestamp(a, ['startedAt']));
+    practiceHistory.sessions = practiceHistory.sessions.filter((record, index) =>
+      index < MAX_LOCAL_SESSIONS || pendingParents.has(record.id) ||
+      (keepPending && record.syncedRevision !== sessionRevision(record) && record.attemptCount > 0));
     window.localStorage.setItem(PRACTICE_HISTORY_STORAGE_KEY, JSON.stringify(practiceHistory));
+    authState.storageIssue = false;
   } catch (error) {
-    // Practice continues normally if browser storage is unavailable or full.
+    authState.storageIssue = true;
   }
   window.dispatchEvent?.(new Event('abrsm-history-changed'));
 }
@@ -113,46 +121,83 @@ function savePracticeHistory() {
 let historySyncQueue = Promise.resolve();
 function syncPracticeHistory(endpoint = window.ABRSM_HISTORY_API_URL, userId = window.ABRSM_HISTORY_USER_ID) {
   // Keep an older upload from finishing after a newer session summary.
-  const pending = historySyncQueue.then(() => uploadPracticeHistory(endpoint, userId));
+  const token = currentHistoryToken();
+  const ownerId = practiceHistory.ownerId;
+  const devUserAtEnqueue = window.ABRSM_HISTORY_USER_ID;
+  const sameAccount = () => token === currentHistoryToken() && ownerId === practiceHistory.ownerId
+    && (token || devUserAtEnqueue === window.ABRSM_HISTORY_USER_ID);
+  const pending = historySyncQueue.then(async () => {
+    if (!sameAccount()) return { synced: false, reason: 'account-changed' };
+    const result = await uploadPracticeHistory(endpoint, userId, token, sameAccount);
+    if (sameAccount() && (token || userId)) {
+      authState.syncIssue = result.synced ? null : result.status === 401 ? 'sign-in' : 'retry';
+      window.dispatchEvent?.(new Event('abrsm-history-changed'));
+    }
+    return result;
+  });
   historySyncQueue = pending.catch(() => {});
   return pending;
 }
 
-async function uploadPracticeHistory(endpoint, userId) {
+function currentHistoryToken() {
+  return authState.idToken || window.ABRSM_HISTORY_AUTH_TOKEN;
+}
+
+function sessionRevision(session) {
+  return JSON.stringify([session.updatedAt, session.status, session.attemptCount, session.correctCount, session.score]);
+}
+
+async function uploadPracticeHistory(endpoint, userId, token, sameAccount) {
   if (!endpoint || typeof window.fetch !== 'function') return { synced: false, reason: 'not-configured' };
   const headers = { 'Content-Type': 'application/json' };
-  const token = authState.idToken || window.ABRSM_HISTORY_AUTH_TOKEN;
   if (token) headers.Authorization = `Bearer ${token}`;
   else if (userId) headers['X-User-Id'] = userId;
   else return { synced: false, reason: 'not-authenticated' };
-  // The API accepts 2,000 attempts per request. Send every retained attempt,
-  // including older offline work, rather than silently dropping the tail.
-  const ownerId = practiceHistory.ownerId;
-  const sessions = [...practiceHistory.sessions];
-  const attempts = [...practiceHistory.attempts];
+
+  const sessions = practiceHistory.sessions.filter((record) => record.syncedRevision !== sessionRevision(record))
+    .map(({ syncedRevision, ...record }) => record);
+  const attempts = practiceHistory.attempts.filter((record) => !record.synced)
+    .map(({ synced, ...record }) => record);
   let syncedSessions = 0;
   let syncedAttempts = 0;
+  let rejectedRecords = false;
   try {
-    for (let offset = 0; offset < Math.max(attempts.length, 1); offset += MAX_SYNC_ATTEMPTS) {
-      if (ownerId !== practiceHistory.ownerId || token !== (authState.idToken || window.ABRSM_HISTORY_AUTH_TOKEN)) {
-        return { synced: false, reason: 'account-changed' };
-      }
+    const sessionBatches = Math.ceil(sessions.length / MAX_SYNC_SESSIONS);
+    const attemptBatches = Math.ceil(attempts.length / MAX_SYNC_ATTEMPTS);
+    const batchCount = Math.max(sessionBatches - 1, 0) + Math.max(attemptBatches, sessionBatches ? 1 : 0);
+    for (let index = 0; index < batchCount; index += 1) {
+      if (!sameAccount()) return { synced: false, reason: 'account-changed' };
+      const sessionOffset = index * MAX_SYNC_SESSIONS;
+      const sessionBatch = sessions.slice(sessionOffset, sessionOffset + MAX_SYNC_SESSIONS);
+      const attemptOffset = (index - Math.max(sessionBatches - 1, 0)) * MAX_SYNC_ATTEMPTS;
+      const attemptBatch = attemptOffset < 0 ? [] : attempts.slice(attemptOffset, attemptOffset + MAX_SYNC_ATTEMPTS);
       const response = await window.fetch(endpoint, {
         method: 'POST', headers,
-        body: JSON.stringify({ version: 1, sessions: offset === 0 ? sessions : [], attempts: attempts.slice(offset, offset + MAX_SYNC_ATTEMPTS) }),
+        body: JSON.stringify({ version: 1, sessions: sessionBatch, attempts: attemptBatch }),
       });
       if (!response.ok) return { synced: false, status: response.status };
       const result = await response.json();
+      if (!sameAccount()) return { synced: false, reason: 'account-changed' };
+      const rejectedSessions = new Set(result.rejectedSessionIds || []);
+      const sessionRevisions = new Map(sessionBatch.filter((record) => !rejectedSessions.has(record.id))
+        .map((record) => [record.id, sessionRevision(record)]));
+      const rejectedAttempts = new Set(result.rejectedAttemptIds || []);
+      const attemptIds = new Set(attemptBatch.filter((record) => !rejectedAttempts.has(record.id)).map((record) => record.id));
+      practiceHistory.sessions.forEach((record) => {
+        if (sessionRevisions.get(record.id) === sessionRevision(record)) record.syncedRevision = sessionRevision(record);
+      });
+      practiceHistory.attempts.forEach((record) => {
+        if (attemptIds.has(record.id)) record.synced = true;
+      });
       syncedSessions += Number(result.syncedSessions) || 0;
       syncedAttempts += Number(result.syncedAttempts) || 0;
+      savePracticeHistory();
+      rejectedRecords ||= rejectedSessions.size > 0 || rejectedAttempts.size > 0;
     }
-    if (ownerId !== practiceHistory.ownerId || token !== (authState.idToken || window.ABRSM_HISTORY_AUTH_TOKEN)) {
-      return { synced: false, reason: 'account-changed' };
-    }
+    if (rejectedRecords) return { synced: false, reason: 'records-rejected' };
     authState.lastSync = new Date().toISOString();
-    window.dispatchEvent?.(new Event('abrsm-history-changed'));
     return { synced: true, syncedSessions, syncedAttempts };
-  } catch (error) {
+  } catch {
     return { synced: false, reason: 'network-error' };
   }
 }
@@ -173,14 +218,29 @@ async function fetchRemotePracticeHistory() {
   if (!endpoint || (!token && !devUserId)) return { ok: false, reason: 'not-configured' };
   try {
     const headers = token ? { Authorization: `Bearer ${token}` } : { 'X-User-Id': devUserId };
-    const response = await window.fetch(endpoint, { headers });
-    if (!response.ok) return { ok: false, status: response.status };
-    const value = await response.json();
-    return {
-      ok: true,
-      sessions: Array.isArray(value.sessions) ? value.sessions : [],
-      attempts: Array.isArray(value.attempts) ? value.attempts : [],
-    };
+    const sessions = [];
+    const attempts = [];
+    let next;
+    do {
+      if (token !== currentHistoryToken() || devUserId !== window.ABRSM_HISTORY_USER_ID) {
+        return { ok: false, reason: 'account-changed' };
+      }
+      const url = new URL(endpoint);
+      if (next) {
+        url.searchParams.set('sessionsBefore', next.sessions || '-');
+        url.searchParams.set('attemptsBefore', next.attempts || '-');
+      }
+      const response = await window.fetch(url.toString(), { headers });
+      if (!response.ok) return { ok: false, status: response.status };
+      const page = await response.json();
+      if (Array.isArray(page.sessions)) sessions.push(...page.sessions);
+      if (Array.isArray(page.attempts)) attempts.push(...page.attempts);
+      next = {
+        sessions: sessions.length < MAX_LOCAL_SESSIONS && page.next?.sessions,
+        attempts: attempts.length < MAX_LOCAL_ATTEMPTS && page.next?.attempts,
+      };
+    } while (next.sessions || next.attempts);
+    return { ok: true, sessions, attempts };
   } catch (error) {
     return { ok: false, reason: 'network-error' };
   }
@@ -197,11 +257,11 @@ function recordTimestamp(record, fields) {
   return 0;
 }
 
-function mergeHistoryRecords(localRecords, remoteRecords, timestampFields) {
+function mergeHistoryRecords(localRecords, remoteRecords, timestampFields, preferLocal) {
   const merged = new Map(remoteRecords.map((record) => [record.id, record]));
   localRecords.forEach((record) => {
     const existing = merged.get(record.id);
-    if (!existing || recordTimestamp(record, timestampFields) >= recordTimestamp(existing, timestampFields)) {
+    if (!existing || preferLocal(record, existing)) {
       merged.set(record.id, record);
     }
   });
@@ -214,31 +274,46 @@ async function mergeLocalHistoryForUser(userId) {
     // Never merge one signed-in user's cached records into another account.
     practiceHistory.sessions = [];
     practiceHistory.attempts = [];
+    state.sessionId = null;
+    authState.lastSync = null;
   }
   practiceHistory.ownerId = userId;
-  const token = authState.idToken;
+  const token = currentHistoryToken();
   savePracticeHistory();
   const remote = await fetchRemotePracticeHistory();
-  if (token !== authState.idToken || (authState.userId || window.ABRSM_HISTORY_USER_ID) !== userId) {
+  if (token !== currentHistoryToken() || (authState.userId || window.ABRSM_HISTORY_USER_ID) !== userId) {
     return { remote: { ok: false, reason: 'account-changed' }, synced: { synced: false, reason: 'account-changed' } };
   }
   if (remote.ok) {
-    practiceHistory.sessions = mergeHistoryRecords(practiceHistory.sessions, remote.sessions, ['updatedAt', 'completedAt', 'startedAt']);
-    practiceHistory.attempts = mergeHistoryRecords(practiceHistory.attempts, remote.attempts, ['attemptedAt']);
+    const sessionDates = ['updatedAt', 'completedAt', 'startedAt'];
+    const newerSession = (local, saved) =>
+      (local.attemptCount || 0) >= (saved.attemptCount || 0)
+      && (saved.status !== 'completed' || local.status === 'completed')
+      && recordTimestamp(local, sessionDates) > recordTimestamp(saved, sessionDates);
+    const savedSessions = remote.sessions.map((record) => ({ ...record, syncedRevision: sessionRevision(record) }));
+    const savedAttempts = remote.attempts.map((record) => ({ ...record, synced: true }));
+    practiceHistory.sessions = mergeHistoryRecords(practiceHistory.sessions, savedSessions, sessionDates, newerSession);
+    practiceHistory.attempts = mergeHistoryRecords(practiceHistory.attempts, savedAttempts, ['attemptedAt'], () => false);
   }
   practiceHistory.ownerId = userId;
   savePracticeHistory();
-  const synced = await syncPracticeHistory();
-  authState.lastSync = synced.synced ? new Date().toISOString() : null;
+  const synced = remote.status === 401
+    ? { synced: false, status: 401, reason: 'not-authenticated' }
+    : await syncPracticeHistory();
+  if (!remote.ok && (remote.status === 401 || synced.synced)) {
+    authState.syncIssue = remote.status === 401 ? 'sign-in' : 'retry';
+    window.dispatchEvent?.(new Event('abrsm-history-changed'));
+  }
   return { remote, synced };
 }
 
 let refreshInFlight = null;
 function refreshPracticeHistory() {
   const userId = authState.userId || window.ABRSM_HISTORY_USER_ID;
+  const token = currentHistoryToken();
   if (!userId) return Promise.resolve({ remote: { ok: false }, synced: { synced: false, reason: 'not-authenticated' } });
-  if (refreshInFlight?.userId === userId) return refreshInFlight.promise;
-  const pending = { userId, promise: null };
+  if (refreshInFlight?.userId === userId && refreshInFlight.token === token) return refreshInFlight.promise;
+  const pending = { userId, token, promise: null };
   pending.promise = mergeLocalHistoryForUser(userId).finally(() => {
     if (refreshInFlight === pending) refreshInFlight = null;
   });
@@ -264,7 +339,7 @@ function serializeHistoryValue(value) {
 
 function questionSnapshotForHistory(question) {
   const snapshot = {};
-  ['questionId', 'skillId', 'category', 'questionForm', 'answerType', 'grade', 'question', 'image', 'notation', 'timeSignaturePrompt', 'timeSignature', 'triadMode', 'triadFunction', 'triad', 'keyName', 'chordFunctions', 'restCount', 'options', 'optionExplanations', 'optionShifts', 'sourceClef', 'targetClef', 'transpositionShift', 'transpositionDirection', 'practiceMisconceptionId', 'explanation'].forEach((key) => {
+  ['questionId', 'skillId', 'category', 'questionForm', 'answerType', 'grade', 'question', 'image', 'notation', 'timeSignaturePrompt', 'timeSignature', 'triadMode', 'triadFunction', 'triad', 'keyName', 'chordFunctions', 'restCount', 'options', 'optionNotations', 'interval', 'optionExplanations', 'optionShifts', 'sourceClef', 'targetClef', 'transpositionShift', 'transpositionDirection', 'practiceMisconceptionId', 'explanation'].forEach((key) => {
     if (question[key] !== undefined) snapshot[key] = question[key];
   });
   return snapshot;
@@ -276,6 +351,10 @@ function upsertPracticeSession(session) {
   if (existingIndex >= 0) practiceHistory.sessions[existingIndex] = { ...practiceHistory.sessions[existingIndex], ...session };
   else practiceHistory.sessions.unshift(session);
   savePracticeHistory();
+}
+
+function nextSessionRevision(session) {
+  return new Date(Math.max(Date.now(), recordTimestamp(session, ['updatedAt']) + 1)).toISOString();
 }
 
 function startPracticeSession(questionCount, options = {}) {
@@ -323,7 +402,7 @@ function completePracticeSession(status = 'completed') {
   session.status = status;
   session.completedAt = new Date().toISOString();
   session.score = state.score;
-  session.updatedAt = session.completedAt;
+  session.updatedAt = nextSessionRevision(session);
   session.attemptCount = attempts.length;
   session.correctCount = attempts.filter((attempt) => attempt.wasCorrect).length;
   session.wrongCount = attempts.filter((attempt) => !attempt.wasCorrect).length;
@@ -357,7 +436,7 @@ function recordPracticeAttempt(item, wasCorrect, timedOut) {
     session.correctCount = (session.correctCount || 0) + (wasCorrect ? 1 : 0);
     session.wrongCount = (session.wrongCount || 0) + (wasCorrect ? 0 : 1);
     session.score = state.score;
-    session.updatedAt = attemptedAt;
+    session.updatedAt = nextSessionRevision(session);
   }
   savePracticeHistory();
   schedulePracticeHistorySync();
@@ -421,6 +500,7 @@ async function handleGoogleCredential(response) {
   authUi.renderAuthState();
   authUi.setAuthMessage('Merging local history…');
   const result = await refreshPracticeHistory();
+  if (authState.idToken !== token) return;
   if (result.synced.synced) {
     authUi.setAuthMessage('History merged and synced.', 'success');
   } else if (result.remote.ok) {
@@ -437,6 +517,8 @@ function signOutGoogle() {
   authState.email = null;
   authState.name = null;
   authState.lastSync = null;
+  authState.syncIssue = null;
+  state.sessionId = null;
   delete window.ABRSM_HISTORY_AUTH_TOKEN;
   // The remote account remains intact; clear the browser cache to prevent a
   // later account from inheriting another user's local records.

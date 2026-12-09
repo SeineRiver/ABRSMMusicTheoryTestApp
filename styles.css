@@ -382,7 +382,7 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 .practice-wrong-feedback { padding: 12px 14px; border-left: 3px solid var(--red); background: var(--red-pale); line-height: 1.5; }
 .review-wrong-explanation { margin: 8px 0 0; padding: 10px 12px; border-left: 3px solid var(--red); background: var(--red-pale); line-height: 1.5; }
 .stats-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
-.stats-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 0.82rem; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
 .stats-table th, .stats-table td { padding: 12px 15px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
 .stats-table thead th { background: #f7faff; color: var(--muted); font-size: 0.72rem; font-weight: 800; white-space: nowrap; }
 .stats-table tbody tr:last-child th, .stats-table tbody tr:last-child td { border-bottom: 0; }
@@ -392,4 +392,12 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 .stats-table-progress { color: var(--muted); font-size: 0.76rem; }
 .stats-table-score strong { font-size: 0.95rem; }
 .stats-table-review .text-link { margin: 0; font-size: 0.8rem; }
+.stats-mobile-details { display: none; }
+@media (max-width: 740px) {
+  .stats-table thead th:nth-child(2), .stats-table thead th:nth-child(3),
+  .stats-table tbody td.stats-table-date, .stats-table tbody td.stats-table-progress { display: none; }
+  .stats-table th, .stats-table td { padding: 10px 8px; }
+  .stats-table-category, .stats-table-review { white-space: normal; }
+  .stats-mobile-details { display: grid; gap: 3px; margin-top: 4px; color: var(--muted); font-size: 0.73rem; font-weight: 400; }
+}
 .stats-no-mistakes { color: var(--green); font-size: 0.8rem; }

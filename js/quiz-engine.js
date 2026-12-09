@@ -1426,21 +1426,50 @@ function makeMelodyKeyQuestion() {
   const clef = randomFrom(['treble', 'bass']);
   const tonicLetterIndex = NOTE_LETTERS.indexOf(tonic[0]);
   const baseOctave = randomFrom(SAFE_ROOT_OCTAVES[clef][tonic[0]]);
-  const carriedAccidentals = new Set();
-  const notes = [];
-  events.forEach((event, index) => {
-    if (index === 6) {
-      notes.push('|');
-      carriedAccidentals.clear();
+  const eventBars = [];
+  let currentBar = [];
+  let currentBarUnits = 0;
+  events.forEach((event) => {
+    if (currentBarUnits === 8) {
+      eventBars.push(currentBar);
+      currentBar = [];
+      currentBarUnits = 0;
     }
-    const note = scaleNotes[event.degree];
-    const octave = baseOctave + Math.floor((tonicLetterIndex + event.degree) / NOTE_LETTERS.length);
-    const pitch = noteToAbc(note, octave);
-    const accidentalKey = `${note[0]}${octave}`;
-    const hasAccidental = note.length > 1;
-    notes.push(`${!hasAccidental && carriedAccidentals.has(accidentalKey) ? '=' : ''}${pitch}${event.duration}`);
-    if (hasAccidental) carriedAccidentals.add(accidentalKey);
-    else carriedAccidentals.delete(accidentalKey);
+    currentBar.push(event);
+    currentBarUnits += event.duration === '2' ? 2 : 1;
+  });
+  if (currentBar.length) eventBars.push(currentBar);
+
+  // ABC spaces start a new beam group. Pair adjacent quavers only when they
+  // fill the same crotchet beat in 4/4; keep barlines and beat boundaries clear.
+  const abcBars = eventBars.map((bar) => {
+    const carriedAccidentals = new Set();
+    const abcForEvent = (event) => {
+      const note = scaleNotes[event.degree];
+      const octave = baseOctave + Math.floor((tonicLetterIndex + event.degree) / NOTE_LETTERS.length);
+      const accidentalKey = `${note[0]}${octave}`;
+      const hasAccidental = note.length > 1;
+      const accidentalPrefix = !hasAccidental && carriedAccidentals.has(accidentalKey) ? '=' : '';
+      if (hasAccidental) carriedAccidentals.add(accidentalKey);
+      else carriedAccidentals.delete(accidentalKey);
+      return `${accidentalPrefix}${noteToAbc(note, octave)}${event.duration}`;
+    };
+    const groups = [];
+    let beatPosition = 0;
+    for (let index = 0; index < bar.length;) {
+      const event = bar[index];
+      const next = bar[index + 1];
+      if (event.duration === '' && beatPosition % 2 === 0 && next?.duration === '') {
+        groups.push(`${abcForEvent(event)}${abcForEvent(next)}`);
+        beatPosition += 2;
+        index += 2;
+      } else {
+        groups.push(abcForEvent(event));
+        beatPosition += event.duration === '2' ? 2 : 1;
+        index += 1;
+      }
+    }
+    return groups.join(' ');
   });
 
   const optionExplanations = Object.fromEntries(options.filter((option) => option !== targetKey).map((option) => {
@@ -1467,7 +1496,7 @@ function makeMelodyKeyQuestion() {
     explanation: `The melody ends on ${formatPitchName(tonic)}, approached by ${formatPitchName(leadingNote)}, the leading note a semitone below it. This cadence and the other notes fit ${targetKey}. The relative key ${relativeKey} shares its key signature, so use the melody's tonal centre—not the signature alone—to tell them apart.`,
     image: null,
     notation: {
-      abc: `X:1\nM:4/4\nL:1/8\nK:C\nV:1 clef=${clef}\n${notes.join(' ')}`,
+      abc: `X:1\nM:4/4\nL:1/8\nK:C\nV:1 clef=${clef}\n${abcBars.join('|')}||`,
       alt: `Two-bar melody in ${clef} clef, without a key signature`,
     },
     userAnswer: null,

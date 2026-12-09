@@ -1,8 +1,8 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.7.0';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.7.0';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.7.0';
-import { categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js?v=2.7.0';
-import { APP_VERSION } from './config.js?v=2.7.0';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.7.1';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.7.1';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.7.1';
+import { categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt, appendHistoryAttempt } from './question-review.js?v=2.7.1';
+import { APP_VERSION } from './config.js?v=2.7.1';
 import { state } from './state.js';
 import {
   CURRICULUM,
@@ -18,7 +18,7 @@ import {
   formatRestAnswers,
   formatTonicTriadAnswer,
   keySignatureValue,
-} from './quiz-engine.js?v=2.7.0';
+} from './quiz-engine.js?v=2.7.1';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -36,7 +36,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.7.0';
+} from './history.js?v=2.7.1';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -196,6 +196,7 @@ function createTest(questionCount = state.questionCount, category = state.catego
   state.practiceType = 'test';
   state.practiceFocusSkills = [];
   state.practiceTargetMisconception = null;
+  state.practiceTargetMisconceptionId = null;
   state.questionCount = questionCount;
   setActiveCategory(category);
   state.test = state.category === 'intervals'
@@ -785,45 +786,88 @@ function renderNeedsPracticeView() {
   const weakSkills = rankedSkills.filter((skill) => skill.score < 0.999 && skill.recentWrongCount > 0).slice(0, 8);
   const allPatterns = recurringMisconceptionPatterns();
   const patterns = allPatterns.filter((pattern) => !pattern.mastered);
-  if (patterns.length) {
-    const section = document.createElement('section');
-    section.className = 'misconception-practice-section';
+  const recommendedPattern = patterns[0];
+  const recommendedSkill = weakSkills[0];
+  const recommendedCategory = groups[0];
+  if (recommendedPattern || recommendedSkill || recommendedCategory) {
+    const recommendation = document.createElement('article');
+    recommendation.className = 'recommended-practice-card';
+    const eyebrow = document.createElement('p');
+    eyebrow.className = 'eyebrow';
+    eyebrow.textContent = 'RECOMMENDED NEXT';
     const heading = document.createElement('h3');
-    heading.textContent = 'Practise recurring mistake patterns';
     const detail = document.createElement('p');
-    detail.textContent = 'These patterns appeared in different questions across your latest 10 sessions per category. Practice prioritizes fresh questions with the same distractor pattern, then fills with questions of the same type.';
-    section.append(heading, detail);
-    patterns.forEach((pattern) => appendMisconceptionPattern(section, pattern));
-    list.appendChild(section);
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'primary-button recommended-practice-action';
+    if (recommendedPattern) {
+      heading.textContent = recommendedPattern.label;
+      detail.textContent = `In ${categoryLabel(recommendedPattern.category)}, this reasoning error appeared on ${recommendedPattern.questionCount} different ${recommendedPattern.questionCount === 1 ? 'question' : 'questions'} in ${recommendedPattern.sessionCount} recent ${recommendedPattern.sessionCount === 1 ? 'session' : 'sessions'}. You’ll get fresh questions; three correct in a row clears the pattern.`;
+      action.classList.add('misconception-practice-action');
+      action.dataset.misconceptionCategory = recommendedPattern.category;
+      action.dataset.misconceptionForm = recommendedPattern.questionForm;
+      action.dataset.misconceptionId = recommendedPattern.id;
+      action.textContent = 'Practise this pattern';
+    } else if (recommendedSkill) {
+      heading.textContent = `Build confidence in ${recommendedSkill.label}`;
+      detail.textContent = `Your recent score is ${Math.round(recommendedSkill.score * 100)}%. A short adaptive set will focus on this skill and include fresh questions.`;
+      action.classList.add('adaptive-practice-action');
+      action.dataset.adaptivePractice = 'true';
+      action.textContent = `Start practice · ${state.questionCount} questions`;
+    } else {
+      heading.textContent = `${categoryLabel(recommendedCategory.category)} questions to revisit`;
+      detail.textContent = `You have ${recommendedCategory.questions.length} recent missed ${recommendedCategory.questions.length === 1 ? 'question' : 'questions'} in this category.`;
+      action.classList.add('practice-category-action');
+      action.dataset.category = recommendedCategory.category;
+      action.textContent = 'Review these questions';
+    }
+    recommendation.append(eyebrow, heading, detail, action);
+    list.appendChild(recommendation);
+  } else if (!allPatterns.length) {
+    const empty = document.createElement('div');
+    empty.className = 'history-empty';
+    empty.innerHTML = '<h3>You are on track.</h3><p>When a skill needs more practice, your next step will appear here.</p>';
+    list.appendChild(empty);
+  } else {
+    const clear = document.createElement('div');
+    clear.className = 'history-empty';
+    clear.innerHTML = '<h3>You have cleared the tracked mistake patterns.</h3><p>You answered three fresh questions in a row correctly for each one. New recurring errors will appear here if they come up.</p>';
+    list.appendChild(clear);
   }
-  if (weakSkills.length) {
-    const card = document.createElement('article');
-    card.className = 'adaptive-practice-card';
+
+  const hasMoreOptions = Boolean(patterns.length > (recommendedPattern ? 1 : 0)
+    || (weakSkills.length && recommendedPattern)
+    || groups.length > (recommendedCategory && !recommendedPattern && !recommendedSkill ? 1 : 0));
+  if (!hasMoreOptions) return;
+  const more = document.createElement('details');
+  more.className = 'practice-more-options';
+  const summary = document.createElement('summary');
+  summary.textContent = 'More practice options';
+  const options = document.createElement('div');
+  options.className = 'practice-more-options-list';
+  more.append(summary, options);
+  list.appendChild(more);
+  patterns.slice(recommendedPattern ? 1 : 0).forEach((pattern) => appendMisconceptionPattern(options, pattern));
+  if (weakSkills.length && recommendedPattern) {
+    const adaptive = document.createElement('article');
+    adaptive.className = 'adaptive-practice-card';
     const heading = document.createElement('h3');
     heading.textContent = 'Adaptive practice by skill';
     const detail = document.createElement('p');
-    detail.textContent = `Targets up to ${weakSkills.length} recent weak skills, mixing new questions where available with missed questions for review.`;
+    detail.textContent = `Focus on up to ${weakSkills.length} skills with a mix of fresh questions and missed questions for review.`;
     const targets = document.createElement('p');
     targets.className = 'adaptive-practice-skills';
     targets.textContent = weakSkills.slice(0, 3).map((skill) => `${skill.label} · ${Math.round(skill.score * 100)}%`).join('  ·  ');
     const action = document.createElement('button');
     action.type = 'button';
-    action.className = 'primary-button adaptive-practice-action';
+    action.className = 'secondary-button adaptive-practice-action';
     action.dataset.adaptivePractice = 'true';
     action.textContent = `Start adaptive practice · ${state.questionCount} questions`;
-    card.append(heading, detail, targets, action);
-    list.appendChild(card);
+    adaptive.append(heading, detail, targets, action);
+    options.appendChild(adaptive);
   }
-  if (!groups.length && !weakSkills.length && !patterns.length) {
-    const empty = document.createElement('div');
-    empty.className = 'history-empty';
-    empty.innerHTML = allPatterns.length
-      ? '<h3>You have cleared the tracked mistake patterns.</h3><p>You answered three fresh questions in a row correctly for each one. New recurring errors will appear here if they come up.</p>'
-      : '<h3>You are on track.</h3><p>Questions missed in your latest 10 tests will appear here, grouped by category.</p>';
-    list.appendChild(empty);
-    return;
-  }
-  groups.forEach((group) => {
+  groups.forEach((group, index) => {
+    if (index === 0 && !recommendedPattern && !recommendedSkill) return;
     const card = document.createElement('article');
     card.className = 'practice-category-row';
     const title = document.createElement('h3');
@@ -838,7 +882,7 @@ function renderNeedsPracticeView() {
     action.textContent = 'Practise';
     action.setAttribute('aria-label', `Practise ${group.questions.length} missed ${categoryLabel(group.category)} questions`);
     card.append(title, count, action);
-    list.appendChild(card);
+    options.appendChild(card);
   });
 }
 
@@ -1042,6 +1086,7 @@ function createCategoryPractice(category) {
   state.practiceType = 'mistakes';
   state.practiceFocusSkills = [];
   state.practiceTargetMisconception = null;
+  state.practiceTargetMisconceptionId = null;
   setActiveCategory(state.category);
   startPracticeSession(questions.length, { practiceType: 'mistakes' });
   state.current = 0;
@@ -1092,6 +1137,7 @@ function createAdaptivePractice() {
   state.test = questions;
   state.practiceType = 'adaptive';
   state.practiceTargetMisconception = null;
+  state.practiceTargetMisconceptionId = null;
   const selectedSkillIds = new Set(questions.map((question) => question.skillId));
   state.practiceFocusSkills = rankedSkills.filter((skill) => selectedSkillIds.has(skill.skillId));
   startPracticeSession(questions.length, {
@@ -1157,6 +1203,7 @@ function createMisconceptionPractice(category, questionForm, misconceptionId) {
   state.test = questions;
   state.practiceType = 'misconception';
   state.practiceTargetMisconception = pattern.label;
+  state.practiceTargetMisconceptionId = pattern.id;
   const focusIds = new Set(questions.map((question) => question.skillId).filter(Boolean));
   state.practiceFocusSkills = rankedSkills.filter((skill) => focusIds.has(skill.skillId));
   setActiveCategory(pattern.category);
@@ -1662,6 +1709,41 @@ function continueAfterExplanation() {
   advanceQuestion();
 }
 
+function renderTargetedPracticeSummary() {
+  const panel = $('targeted-practice-summary');
+  if (!panel) return;
+  panel.classList.add('hidden');
+  if (state.practiceType !== 'misconception' || !state.practiceTargetMisconceptionId) return;
+
+  const snapshotOf = (attempt) => {
+    if (attempt.questionSnapshot && typeof attempt.questionSnapshot === 'object') return attempt.questionSnapshot;
+    try { return JSON.parse(attempt.questionSnapshot || '{}'); } catch (error) { return {}; }
+  };
+  const targetId = state.practiceTargetMisconceptionId;
+  const targetForm = state.test.find((question) => question.practiceMisconceptionId === targetId)?.questionForm;
+  const matchingAttempts = practiceHistory.attempts.filter((attempt) => {
+    const snapshot = snapshotOf(attempt);
+    return snapshot.practiceMisconceptionId === targetId
+      && (attempt.category || snapshot.category) === state.category
+      && (snapshot.questionForm || attempt.questionForm) === targetForm;
+  }).sort((left, right) => recordTimestamp(left, ['attemptedAt']) - recordTimestamp(right, ['attemptedAt']));
+  const currentAttempts = matchingAttempts.filter((attempt) => attempt.sessionId === state.sessionId);
+  let correctStreak = 0;
+  matchingAttempts.forEach((attempt) => { correctStreak = attempt.wasCorrect ? correctStreak + 1 : 0; });
+  const mastered = currentAttempts.length > 0 && correctStreak >= 3;
+  $('targeted-practice-title').textContent = state.practiceTargetMisconception;
+  $('targeted-practice-progress-copy').textContent = currentAttempts.length
+    ? mastered
+      ? `You answered ${currentAttempts.filter((attempt) => attempt.wasCorrect).length} of ${currentAttempts.length} targeted fresh questions correctly, and reached three correct in a row. This pattern is cleared for now.`
+      : `You answered ${currentAttempts.filter((attempt) => attempt.wasCorrect).length} of ${currentAttempts.length} targeted fresh questions correctly. Current streak: ${correctStreak} of 3 needed to clear this pattern.`
+    : 'We had fresh questions of this type, but none matched this exact mistake pattern closely enough to count toward mastery. The next practice set will try again.';
+  const progress = Math.min(3, correctStreak);
+  $('targeted-practice-progress-fill').style.width = `${(progress / 3) * 100}%`;
+  $('targeted-practice-progress').setAttribute('aria-valuenow', String(progress));
+  $('targeted-practice-plan-button').classList.toggle('hidden', mastered);
+  panel.classList.remove('hidden');
+}
+
 function renderResults() {
   stopQuestionTimer();
   completePracticeSession('completed');
@@ -1669,6 +1751,7 @@ function renderResults() {
   const wrong = state.test.filter((item) => item.userAnswer !== item.correct);
   $('result-title').textContent = `${state.score} / ${state.test.length}`;
   $('result-summary').textContent = wrong.length === 0 ? 'Perfect score — every answer was correct.' : `${wrong.length} question${wrong.length === 1 ? '' : 's'} to review.`;
+  renderTargetedPracticeSummary();
   const review = $('review');
   review.innerHTML = '';
   if (wrong.length === 0) {
@@ -1740,6 +1823,7 @@ function initializeQuizApp() {
     const button = event.target.closest('.misconception-practice-action');
     if (button) createMisconceptionPractice(button.dataset.misconceptionCategory, button.dataset.misconceptionForm, button.dataset.misconceptionId);
   });
+  $('targeted-practice-plan-button')?.addEventListener('click', () => openHistoryView('needs-practice'));
   $('next-button').addEventListener('click', nextQuestion);
   $('practice-next-button').addEventListener('click', continueAfterExplanation);
   document.querySelectorAll('.category-button').forEach((button) => {

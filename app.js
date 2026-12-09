@@ -1,3 +1,3 @@
-import { initializeQuizApp } from './js/ui.js?v=2.7.0';
+import { initializeQuizApp } from './js/ui.js?v=2.7.1';
 
 initializeQuizApp();

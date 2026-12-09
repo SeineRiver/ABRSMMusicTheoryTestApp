@@ -19,5 +19,6 @@ export const state = {
   practiceType: 'test',
   practiceFocusSkills: [],
   practiceTargetMisconception: null,
+  practiceTargetMisconceptionId: null,
   questionStartedAt: null,
 };

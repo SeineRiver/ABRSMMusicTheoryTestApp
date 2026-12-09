@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="ABRSM Grade 1–5 music theory quiz, including terms, signs, notation, and intervals." />
     <title>Music Theory Quiz</title>
-    <link rel="stylesheet" href="styles.css?v=2.7.0" />
+    <link rel="stylesheet" href="styles.css?v=2.7.1" />
     <script src="interval-matrix.js" defer></script>
     <script src="vendor/abcjs-basic-min.js" defer></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script>
       window.ABRSM_HISTORY_API_URL = 'https://api.abrsm.huynq.me/api/v1/history/sync';
     </script>
-    <script type="module" src="app.js?v=2.7.0"></script>
+    <script type="module" src="app.js?v=2.7.1"></script>
   </head>
   <body>
     <main class="app-shell">
@@ -111,7 +111,7 @@
         <div class="history-heading">
           <p class="eyebrow">PRACTICE HISTORY</p>
           <h2 id="needs-practice-title">Needs practice</h2>
-          <p>Skills are ranked by accuracy so you can focus on the areas that need the most work.</p>
+          <p>Get one clear next step based on your recent answers.</p>
         </div>
         <p id="needs-practice-status" class="stats-sync-status" role="status"></p>
         <div id="needs-practice-list" class="history-list"></div>
@@ -182,6 +182,14 @@
           <h2 id="result-title">Your results</h2>
           <p id="result-summary" class="result-summary"></p>
         </div>
+        <section id="targeted-practice-summary" class="targeted-practice-summary hidden" aria-labelledby="targeted-practice-title" aria-live="polite">
+          <h3 id="targeted-practice-title"></h3>
+          <p id="targeted-practice-progress-copy"></p>
+          <div id="targeted-practice-progress" class="targeted-mastery-track" role="progressbar" aria-label="Consecutive correct answers toward mastery" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0">
+            <div id="targeted-practice-progress-fill" class="targeted-mastery-fill"></div>
+          </div>
+          <button id="targeted-practice-plan-button" class="secondary-button" type="button">Back to practice plan</button>
+        </section>
         <div id="review" class="review-list"></div>
         <button id="restart-button" class="primary-button" type="button">Do another test</button>
       </section>

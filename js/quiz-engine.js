@@ -302,6 +302,7 @@ function makeIntervalRecognitionQuestion() {
     optionExplanations,
     explanation: `This is a ${interval.name.toLowerCase()} (${interval.semitones} semitones), shown ${presentation === 'harmonic' ? 'with both notes sounding together' : 'as two notes in succession'}. Its spelling spans a ${interval.number === 1 ? 'unison' : `${interval.number}${interval.number === 2 ? 'nd' : interval.number === 3 ? 'rd' : 'th'}`}.`,
     image: null,
+    interval,
     notation: {
       abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${notation}`,
       alt: `${presentation === 'harmonic' ? 'Two simultaneous notes' : 'Two successive notes'} in ${clef} clef with written accidentals`,
@@ -351,6 +352,7 @@ function makeCompoundIntervalRecognitionQuestion() {
     optionExplanations,
     explanation: `${compoundName} is an octave plus a ${interval.name.toLowerCase()}; it spans ${interval.semitones + 12} semitones.`,
     image: null,
+    interval,
     notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${notation}`, alt: `${presentation === 'harmonic' ? 'Two simultaneous notes' : 'Two successive notes'} in ${clef} clef` },
     userAnswer: null,
   };
@@ -1390,11 +1392,11 @@ function uniqueQuestions(questions) {
   });
 }
 
-function selectQuestionsByGrade(candidates, questionCount, maximumGrade) {
-  return selectBalancedQuestionsByGrade(candidates, questionCount, maximumGrade);
+function selectQuestionsByGrade(candidates, questionCount, maximumGrade, diversityKey = null) {
+  return selectBalancedQuestionsByGrade(candidates, questionCount, maximumGrade, diversityKey);
 }
 
-function selectBalancedQuestionsByGrade(candidates, questionCount, maximumGrade) {
+function selectBalancedQuestionsByGrade(candidates, questionCount, maximumGrade, diversityKey = null) {
   const eligible = candidates.map(ensureQuestionMetadata).filter((question) => question.grade <= maximumGrade);
   if (!eligible.length) return [];
   const focusGrade = eligible.some((question) => question.grade === maximumGrade)
@@ -1404,12 +1406,23 @@ function selectBalancedQuestionsByGrade(candidates, questionCount, maximumGrade)
   const lowerPool = uniqueQuestions(eligible.filter((question) => question.grade < focusGrade));
   const focusCount = lowerPool.length ? Math.ceil(questionCount / 2) : questionCount;
   const selectedIdentities = new Set();
+  const diversityCounts = new Map();
   const selectBand = (pool, count) => {
     const selected = [];
     const formCounts = new Map();
     while (selected.length < count) {
-      const availablePool = pool.filter((question) => !selectedIdentities.has(questionIdentity(question)));
+      let availablePool = pool.filter((question) => !selectedIdentities.has(questionIdentity(question)));
       if (!availablePool.length) break;
+      if (diversityKey) {
+        // Keep Perfect Unison available, but never repeat it within one test.
+        // For the other intervals, draw from the least-used interval type first.
+        const withoutRepeatedUnisons = availablePool.filter((question) => (
+          diversityKey(question) !== 'P1' || (diversityCounts.get('P1') || 0) === 0
+        ));
+        if (withoutRepeatedUnisons.length) availablePool = withoutRepeatedUnisons;
+        const leastUsedIntervalCount = Math.min(...availablePool.map((question) => diversityCounts.get(diversityKey(question)) || 0));
+        availablePool = availablePool.filter((question) => (diversityCounts.get(diversityKey(question)) || 0) === leastUsedIntervalCount);
+      }
       const availableForms = [...new Set(availablePool.map((question) => question.questionForm || 'default'))];
       const leastUsed = Math.min(...availableForms.map((form) => formCounts.get(form) || 0));
       const forms = availableForms.filter((form) => (formCounts.get(form) || 0) === leastUsed);
@@ -1418,6 +1431,10 @@ function selectBalancedQuestionsByGrade(candidates, questionCount, maximumGrade)
       selectedIdentities.add(questionIdentity(choice));
       const form = choice.questionForm || 'default';
       formCounts.set(form, (formCounts.get(form) || 0) + 1);
+      if (diversityKey) {
+        const key = diversityKey(choice);
+        diversityCounts.set(key, (diversityCounts.get(key) || 0) + 1);
+      }
     }
     return selected;
   };
@@ -1450,7 +1467,9 @@ function createIntervalsTest(questionCount, maximumGrade) {
     ...runtimeQuestionPool(makeIntervalRecognitionQuestion, questionCount),
     ...runtimeQuestionPool(makeCompoundIntervalRecognitionQuestion, questionCount),
   ];
-  return selectQuestionsByGrade(candidates, questionCount, maximumGrade);
+  return selectQuestionsByGrade(candidates, questionCount, maximumGrade, (question) => (
+    `${question.questionForm === 'compound-interval-identification' ? 'compound-' : ''}${question.interval.id}`
+  ));
 }
 
 function createPitchesTest(questionCount, maximumGrade) {

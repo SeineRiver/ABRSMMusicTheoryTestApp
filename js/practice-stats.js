@@ -159,9 +159,11 @@ function testQuestionsHref(sessionId) {
 }
 
 function formatTestDate(value) {
+  if (value === null || value === undefined || value === '') return 'Date unavailable';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Date unavailable'
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  if (Number.isNaN(date.getTime())) return 'Date unavailable';
+  const pad = (part) => String(part).padStart(2, '0');
+  return `${pad(date.getFullYear() % 100)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export { sessionAttempts, testStats, categoryPerformance, questionFormLabel, questionFormPerformance, testQuestionsHref, formatTestDate };

@@ -22,6 +22,14 @@ const attempt = (id, sessionId, extra = {}) => ({ id, sessionId, questionId: `q-
 const response = (value) => ({ ok: true, json: async () => value });
 const key = 'abrsm-music-theory-quiz-history-v1';
 
+test('test dates use compact local 24-hour time', async () => {
+  const { formatTestDate } = await import('../js/practice-stats.js');
+  assert.equal(formatTestDate(new Date(2026, 11, 9, 22, 4)), '26-12-09, 22:04');
+  assert.equal(formatTestDate(new Date(2026, 0, 2, 0, 5)), '26-01-02, 00:05');
+  assert.equal(formatTestDate(null), 'Date unavailable');
+  assert.equal(formatTestDate('invalid'), 'Date unavailable');
+});
+
 beforeEach(() => {
   stored.clear(); timers.clear();
   Object.assign(history.practiceHistory, { ownerId: null, sessions: [], attempts: [] });

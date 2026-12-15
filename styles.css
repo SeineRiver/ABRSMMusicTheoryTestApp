@@ -413,3 +413,5 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 .barline-gap.barline-marked { fill: var(--white, #fff); paint-order: stroke; stroke: var(--blue-dark); stroke-width: 4px; stroke-linejoin: round; }
 .barline-gap-hit { fill: transparent; cursor: pointer; }
 .barline-solution { margin: 12px 0; }
+
+.review-notation .notation-main-note { fill: var(--blue, #2457a6); }

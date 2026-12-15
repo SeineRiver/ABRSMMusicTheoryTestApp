@@ -211,3 +211,23 @@ test('generated multiple-choice distractors carry a reason tied to the chosen op
     });
   }
 });
+
+test('written ornaments have four distinct signs and valid complete notation', async () => {
+  const { ornamentQuestions } = await import('../js/ornament-questions.js');
+  const questions = ornamentQuestions((items) => [...items].reverse());
+  assert.equal(questions.length, 40);
+  for (const question of questions) {
+    assert.equal(question.grade, 5);
+    assert.equal(question.options.length, 4);
+    assert.ok(question.options.includes(question.correct));
+    assert.equal(Object.keys(question.optionExplanations).length, 3);
+    const scores = [question.notation, question.solutionNotation, ...Object.values(question.optionNotations)];
+    for (const score of scores) {
+      const parsed = parseOnly(score.abc);
+      assert.ok(parsed[0]?.lines?.length, score.abc);
+      assert.equal(parsed[0].warnings?.length || 0, 0, score.abc);
+    }
+    const signs = Object.values(question.optionNotations).map(({ abc }) => /!([^!]+)!/.exec(abc)?.[1]);
+    assert.equal(new Set(signs).size, 4);
+  }
+});

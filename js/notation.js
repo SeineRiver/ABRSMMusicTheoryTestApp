@@ -109,6 +109,10 @@ function renderNotation(element, notation, width) {
         svg.setAttribute('preserveAspectRatio', 'xMinYMin meet');
       }
     });
+    if (notation.highlightNotes?.length) {
+      const notes = element.querySelectorAll('.abcjs-note');
+      notation.highlightNotes.forEach((index) => notes[index]?.classList.add('notation-main-note'));
+    }
     if (notation.hideTimeSignature) {
       element.querySelectorAll('.abcjs-time-signature, .time-signature').forEach((timeSignature) => timeSignature.remove());
     }

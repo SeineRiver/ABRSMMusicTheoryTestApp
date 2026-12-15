@@ -1,8 +1,9 @@
 // The app keeps the syllabus data separate from question generation so that
 // later Grade 4/5 content can be added without changing existing generators.
+import { ornamentQuestions } from './ornament-questions.js';
 import { barlinePlacementQuestions } from './barline-placement.js';
 import { accidentalSelectionQuestions } from './accidental-selection.js';
-import { musicInContextSets } from './music-in-context.js?v=2.8.7';
+import { musicInContextSets } from './music-in-context.js?v=2.8.8';
 import { BANK, buildExplanation, ensureQuestionMetadata, isTermDistractor, stableQuestionSnapshot } from './question-bank.js';
 import {
   INTERVAL_DIATONIC_STEPS,
@@ -1853,6 +1854,7 @@ function createMusicInContextTest(questionCount, maximumGrade) {
 
 function createTermsTest(questionCount, maximumGrade) {
   const candidates = Object.keys(BANK).map(Number).flatMap((grade) => BANK[grade].map((entry) => makeQuestion(grade, entry)));
+  if (maximumGrade >= 5) candidates.push(...ornamentQuestions(shuffle));
   return selectQuestionsByGrade(candidates, questionCount, maximumGrade);
 }
 

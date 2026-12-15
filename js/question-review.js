@@ -323,13 +323,15 @@ function appendHistoryParagraph(card, label, value) {
 
 function appendReviewedAnswer(card, item, label, value) {
   appendHistoryParagraph(card, label, formatHistoryAnswer(item, value));
-  const notation = item.optionNotations?.[value] || (String(value) === item.correct && label === 'Correct answer' ? item.solutionNotation : null);
-  if (!notation) return;
-  const score = document.createElement('div');
-  score.className = 'review-notation';
-  score.setAttribute('role', 'img');
-  card.appendChild(score);
-  renderNotation(score, notation, 320);
+  const scores = [item.optionNotations?.[value]];
+  if (String(value) === item.correct && label === 'Correct answer') scores.push(item.solutionNotation);
+  scores.filter(Boolean).forEach((notation) => {
+    const score = document.createElement('div');
+    score.className = 'review-notation';
+    score.setAttribute('role', 'img');
+    card.appendChild(score);
+    renderNotation(score, notation, 320);
+  });
 }
 
 function appendHistoryAttempt(parent, attempt) {

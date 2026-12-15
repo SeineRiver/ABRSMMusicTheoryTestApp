@@ -1,5 +1,6 @@
 // The app keeps the syllabus data separate from question generation so that
 // later Grade 4/5 content can be added without changing existing generators.
+import { barlinePlacementQuestions } from './barline-placement.js';
 import { accidentalSelectionQuestions } from './accidental-selection.js';
 import { musicInContextSets } from './music-in-context.js';
 import { BANK, buildExplanation, ensureQuestionMetadata, isTermDistractor, stableQuestionSnapshot } from './question-bank.js';
@@ -1795,7 +1796,7 @@ function createTonicTriadsTest(questionCount, maximumGrade) {
 function createTimeSignaturesTest(questionCount, maximumGrade) {
   const makers = [makeTimeSignatureQuestion, makeRestIdentificationQuestion, makeTimeSignatureClassificationQuestion,
     makeAdvancedRhythmQuestion, makeIrregularDivisionQuestion, () => makeRhythmGroupingQuestion(maximumGrade)];
-  const candidates = runtimeQuestionPool(() => randomFrom(makers)(), questionCount);
+  const candidates = [...barlinePlacementQuestions(maximumGrade), ...runtimeQuestionPool(() => randomFrom(makers)(), questionCount)];
   return selectQuestionsByGrade(candidates, questionCount, maximumGrade);
 }
 

@@ -1,11 +1,11 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.3';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.3';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.3';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.4';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.4';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.4';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.3';
-import { APP_VERSION } from './config.js?v=2.8.3';
+} from './question-review.js?v=2.8.4';
+import { APP_VERSION } from './config.js?v=2.8.4';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -23,7 +23,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.3';
+} from './quiz-engine.js?v=2.8.4';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -41,7 +41,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.3';
+} from './history.js?v=2.8.4';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -269,13 +269,16 @@ function renderQuestion() {
   $('feedback').textContent = '';
   $('feedback').className = 'feedback';
   $('practice-explanation').classList.add('hidden');
+  const previousSolution = $('practice-explanation').querySelector('.barline-solution');
+  previousSolution?.__notationObserver?.disconnect();
+  previousSolution?.remove();
   $('practice-result-title').textContent = '';
   $('practice-result-title').className = '';
   $('practice-correct-answer').textContent = '';
   $('practice-wrong-feedback').classList.add('hidden');
   $('practice-wrong-feedback-text').textContent = '';
   $('practice-explanation-text').textContent = '';
-  const requiresSubmitButton = ['key-signature', 'rest-identification', 'tonic-triad', 'chord-function-labeling', 'accidental-selection'].includes(item.answerType);
+  const requiresSubmitButton = ['key-signature', 'rest-identification', 'tonic-triad', 'chord-function-labeling', 'accidental-selection', 'barline-placement'].includes(item.answerType);
   $('next-button').classList.toggle('hidden', !requiresSubmitButton);
   $('next-button').disabled = true;
   $('next-button').textContent = requiresSubmitButton ? 'Complete the answer' : '';
@@ -330,8 +333,14 @@ function renderQuestion() {
     startQuestionTimer();
     return;
   }
-  if (item.answerType === 'accidental-selection') {
-    renderAccidentalSelection(item);
+  if (['accidental-selection', 'barline-placement'].includes(item.answerType)) {
+    const isBarline = item.answerType === 'barline-placement';
+    renderNumberedSelection(isBarline ? item.barlineGaps : item.accidentalNotes.map(({ number }) => number), {
+      label: isBarline ? 'Gap' : 'Note',
+      submitLabel: isBarline ? 'Submit barlines' : 'Submit selected notes',
+      limit: isBarline ? 2 : Infinity,
+      score: isBarline ? item.notation : null,
+    });
     startQuestionTimer();
     return;
   }
@@ -1493,34 +1502,66 @@ function renderTonicTriadAnswers(item) {
   update();
 }
 
-function renderAccidentalSelection(item) {
+function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) {
   const builder = document.createElement('div');
   builder.className = 'accidental-selection-builder';
   const controls = document.createElement('div');
   controls.className = 'accidental-selection-controls';
   controls.setAttribute('role', 'group');
-  controls.setAttribute('aria-label', 'Numbered notes');
+  controls.setAttribute('aria-label', `Numbered ${label.toLowerCase()}s`);
   const selected = new Set();
   const submit = $('next-button');
-  submit.textContent = 'Submit selected notes';
-  item.accidentalNotes.forEach(({ number }) => {
+  submit.textContent = submitLabel;
+  const buttons = new Map();
+  const syncScore = () => {
+    if (!score) return;
+    $('question-notation').querySelectorAll('text').forEach((marker) => {
+      const match = /^▿(\d+)$/.exec(marker.textContent);
+      if (match) marker.classList.toggle('barline-marked', selected.has(Number(match[1])));
+    });
+  };
+  numbers.forEach((number) => {
     const button = document.createElement('button');
     button.className = 'key-mode-button';
     button.type = 'button';
     button.textContent = number;
-    button.setAttribute('aria-label', `Note ${number}`);
+    button.setAttribute('aria-label', `${label} ${number}`);
     button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => {
       if (state.locked) return;
       if (selected.has(number)) selected.delete(number);
-      else selected.add(number);
+      else if (selected.size < limit) selected.add(number);
       button.classList.toggle('selected', selected.has(number));
       button.setAttribute('aria-pressed', String(selected.has(number)));
       state.selected = selected.size ? JSON.stringify([...selected].sort((a, b) => a - b)) : null;
-      submit.disabled = !state.selected;
+      submit.disabled = !state.selected || (Number.isFinite(limit) && selected.size !== limit);
+      syncScore();
     });
+    buttons.set(number, button);
     controls.appendChild(button);
   });
+  if (score) {
+    const attachGapTargets = (element) => {
+      element.querySelectorAll('text').forEach((marker) => {
+        const match = /^▿(\d+)$/.exec(marker.textContent);
+        if (!match) return;
+        const number = Number(match[1]);
+        marker.classList.add('barline-gap');
+        // Give the small annotation a larger pointer target while retaining native buttons below.
+        const bounds = marker.getBBox();
+        const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        hit.setAttribute('x', bounds.x - 3);
+        hit.setAttribute('y', bounds.y - 4);
+        hit.setAttribute('width', bounds.width + 6);
+        hit.setAttribute('height', bounds.height + 8);
+        hit.setAttribute('class', 'barline-gap-hit');
+        hit.addEventListener('click', () => buttons.get(number)?.click());
+        marker.after(hit);
+      });
+      syncScore();
+    };
+    renderNotation($('question-notation'), { ...score, onRendered: attachGapTargets }, 520);
+  }
   builder.appendChild(controls);
   $('answers').appendChild(builder);
 }
@@ -1777,6 +1818,14 @@ function showPracticeExplanation(item, correct, timedOut) {
   wrongFeedback.classList.toggle('hidden', correct || inlineFeedbackShown);
   $('practice-wrong-feedback-text').textContent = correct || inlineFeedbackShown ? '' : buildWrongAnswerExplanation(item, null);
   $('practice-explanation-text').textContent = item.explanation || '';
+  if (item.solutionNotation) {
+    const solution = document.createElement('div');
+    solution.className = 'review-notation barline-solution';
+    solution.setAttribute('role', 'img');
+    $('practice-explanation-text').parentElement.after(solution);
+    $('practice-explanation').classList.remove('hidden');
+    renderNotation(solution, item.solutionNotation, 520);
+  }
   $('practice-next-button').textContent = state.current === state.test.length - 1 ? 'See results' : 'Next question';
   const explanationPanel = $('practice-explanation');
   explanationPanel.classList.remove('hidden');

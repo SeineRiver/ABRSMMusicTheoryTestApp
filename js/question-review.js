@@ -26,6 +26,10 @@ function formatHistoryAnswer(item, value) {
   if (item?.answerType === 'key-signature') return formatKeySignatureAnswer(typeof value === 'string' ? value : JSON.stringify(value));
   if (item?.answerType === 'rest-identification') return formatRestAnswers(typeof value === 'string' ? value : JSON.stringify(value));
   if (item?.answerType === 'tonic-triad') return formatTonicTriadAnswer(typeof value === 'string' ? value : JSON.stringify(value));
+  if (item?.answerType === 'barline-placement') {
+    const gaps = deserializeHistoryValue(value);
+    return Array.isArray(gaps) ? gaps.map((gap) => `Gap ${gap}`).join(', ') : '';
+  }
   if (item?.answerType === 'accidental-selection') {
     const numbers = deserializeHistoryValue(value);
     if (!Array.isArray(numbers)) return '';
@@ -49,6 +53,16 @@ function buildWrongAnswerExplanation(item, selectedValue) {
   const correct = formatHistoryAnswer(item, item?.correct);
   const optionExplanation = item?.optionExplanations?.[String(selectedValue)];
   if (typeof optionExplanation === 'string' && optionExplanation.trim()) return optionExplanation;
+  if (item?.answerType === 'barline-placement') {
+    const chosen = deserializeHistoryValue(selectedValue);
+    const expected = deserializeHistoryValue(item.correct);
+    if (Array.isArray(chosen) && Array.isArray(expected)) {
+      return [
+        ...chosen.filter((gap) => !expected.includes(gap)).map((gap) => `Gap ${gap} is not a bar boundary in this rhythm.`),
+        ...expected.filter((gap) => !chosen.includes(gap)).map((gap) => `Place a barline at gap ${gap}.`),
+      ].join(' ');
+    }
+  }
   if (item?.answerType === 'accidental-selection') {
     const numbers = deserializeHistoryValue(selectedValue);
     if (Array.isArray(numbers)) {
@@ -228,7 +242,7 @@ function restoreClefOptions(item) {
 function questionFromHistoryAttempt(attempt) {
   const snapshot = historySnapshotForAttempt(attempt);
   const decoded = deserializeHistoryValue(attempt?.correctAnswer);
-  const builder = ['tonic-triad', 'rest-identification', 'chord-function-labeling'].includes(snapshot.answerType);
+  const builder = ['tonic-triad', 'rest-identification', 'chord-function-labeling', 'accidental-selection', 'barline-placement'].includes(snapshot.answerType);
   const correct = builder && decoded && typeof decoded === 'object'
     ? JSON.stringify(decoded) : attempt?.correctAnswer ?? null;
   const category = snapshot.category || attempt?.category || 'terms';
@@ -267,6 +281,7 @@ function isReplayableQuestion(item) {
   if (item.answerType === 'tonic-triad') return Boolean(item.triad);
   if (item.answerType === 'rest-identification') return item.restCount > 0;
   if (item.answerType === 'accidental-selection') return Boolean(item.accidentalNotes?.length);
+  if (item.answerType === 'barline-placement') return Boolean(item.barlineGaps?.length);
   if (item.questionForm === 'named-interval') return Boolean(item.interval && item.notation?.root && item.options?.length);
   if (['key-signature', 'chord-function-labeling'].includes(item.answerType)) return true;
   return Boolean(item.options?.length);
@@ -308,7 +323,7 @@ function appendHistoryParagraph(card, label, value) {
 
 function appendReviewedAnswer(card, item, label, value) {
   appendHistoryParagraph(card, label, formatHistoryAnswer(item, value));
-  const notation = item.optionNotations?.[value];
+  const notation = item.optionNotations?.[value] || (String(value) === item.correct && label === 'Correct answer' ? item.solutionNotation : null);
   if (!notation) return;
   const score = document.createElement('div');
   score.className = 'review-notation';

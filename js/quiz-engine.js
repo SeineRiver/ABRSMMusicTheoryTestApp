@@ -1188,19 +1188,39 @@ function makeAdvancedRhythmQuestion() {
   };
 }
 
+const IRREGULAR_BEAT_ORDERS = {
+  5: [[2, 3], [3, 2]],
+  7: [[2, 2, 3], [2, 3, 2], [3, 2, 2]],
+};
+
+function irregularRhythmGroupingQuestions() {
+  return ['5/8', '7/8', '5/4', '7/4'].flatMap((signature) => {
+    const [top, bottom] = signature.split('/').map(Number);
+    const orders = IRREGULAR_BEAT_ORDERS[top];
+    return orders.flatMap((correct) => ['treble', 'bass'].map((clef) => renderRhythmGroupingQuestion({
+      signature,
+      grade: 5,
+      clef,
+      groupUnit: bottom === 8 ? 'quavers' : 'crotchets',
+      correct,
+      distractors: orders.filter((order) => order !== correct),
+    })));
+  });
+}
+
 function makeRhythmGroupingQuestion(maximumGrade) {
-  const examples = maximumGrade >= 5
-    ? [
-      { signature: '5/8', groupUnit: 'quavers', correct: [2, 3], distractors: [[3, 2], [1, 2, 2], [2, 2, 1]] },
-      { signature: '7/8', groupUnit: 'quavers', correct: [2, 2, 3], distractors: [[3, 2, 2], [2, 3, 2], [4, 3]] },
-    ]
-    : maximumGrade >= 4
-      ? [{ signature: '6/4', groupUnit: 'crotchets', correct: [3, 3], distractors: [[2, 2, 2], [4, 2], [2, 4]] }]
-      : [
-        { signature: '4/4', groupUnit: 'quavers', correct: [2, 2, 2, 2], distractors: [[4, 4], [3, 3, 2], [2, 3, 3]] },
-        { signature: '6/8', groupUnit: 'quavers', correct: [3, 3], distractors: [[2, 2, 2], [2, 4], [4, 2]] },
-      ];
-  const example = randomFrom(examples);
+  const examples = maximumGrade >= 4
+    ? [{ signature: '6/4', groupUnit: 'crotchets', correct: [3, 3], distractors: [[2, 2, 2], [4, 2], [2, 4]], grade: 4 }]
+    : [
+      { signature: '4/4', groupUnit: 'quavers', correct: [2, 2, 2, 2], distractors: [[4, 4], [3, 3, 2], [2, 3, 3]], grade: 3 },
+      { signature: '6/8', groupUnit: 'quavers', correct: [3, 3], distractors: [[2, 2, 2], [2, 4], [4, 2]], grade: 3 },
+    ];
+  return renderRhythmGroupingQuestion(randomFrom(examples));
+}
+
+function renderRhythmGroupingQuestion(example) {
+  const { clef = 'treble' } = example;
+  const pitches = clef === 'bass' ? ['A', 'B', 'C', 'D', 'E', 'F', 'G'] : ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
   const [top, bottom] = example.signature.split('/').map(Number);
   const totalUnits = top * (8 / bottom);
   const noteDuration = example.groupUnit === 'quavers' ? '1' : '2';
@@ -1209,7 +1229,7 @@ function makeRhythmGroupingQuestion(maximumGrade) {
   const groupedNotes = example.correct.map((groupSize) => {
     const notes = Array.from({ length: groupSize }, (_, positionInGroup) => {
       const accent = example.groupUnit === 'crotchets' && positionInGroup === 0 ? '!accent!' : '';
-      const note = `${accent}${noteToAbc(['C', 'D', 'E', 'F', 'G', 'A', 'B'][noteIndex % 7], 4)}${noteDuration}`;
+      const note = `${accent}${noteToAbc(pitches[noteIndex % pitches.length], clef === 'bass' && noteIndex % pitches.length < 2 ? 2 : clef === 'bass' ? 3 : 4)}${noteDuration}`;
       noteIndex += 1;
       return note;
     });
@@ -1223,21 +1243,25 @@ function makeRhythmGroupingQuestion(maximumGrade) {
   const groupingCue = example.groupUnit === 'crotchets' ? 'accents' : 'beaming';
   const optionExplanations = Object.fromEntries(options.filter((option) => option !== answer).map((option) => {
     const chosenGroups = option.match(/\d+/g).map(Number);
-    return [option, `You grouped the ${example.groupUnit} as ${chosenGroups.join(' + ')}; the ${groupingCue} mark ${example.correct.join(' + ')}. Follow each beam/accent group separately, then check the total of ${noteCount} ${example.groupUnit}.`];
+    const mismatch = example.correct.findIndex((size, index) => chosenGroups[index] !== size);
+    const difference = chosenGroups[mismatch]
+      ? `Group ${mismatch + 1} has ${example.correct[mismatch]} ${example.groupUnit}, but your answer gives it ${chosenGroups[mismatch]}.`
+      : `Count each of the ${example.correct.length} groups shown.`;
+    return [option, `${difference} Follow the ${groupingCue} from left to right to get ${answer}.`];
   }));
   return {
     id: `rhythm-grouping-${example.signature}-${Math.random().toString(36).slice(2, 8)}`,
     category: 'time-signatures',
     questionForm: 'rhythm-grouping',
-    grade: example.signature === '4/4' || example.signature === '6/8' ? 3 : example.signature === '6/4' ? 4 : 5,
+    grade: example.grade,
     question: `What beat grouping is shown by the ${groupingCue} in this ${example.signature} bar?`,
     answer,
     correct: answer,
     options: shuffle(options),
     optionExplanations,
-    explanation: `The ${groupingCue} show ${answer}. Count the ${example.groupUnit} in each group; together they make ${noteCount} ${example.groupUnit} in the bar. Other groupings can also be used in this meter, but they are not the grouping shown here.`,
+    explanation: `The ${groupingCue} ${groupingCue === 'beaming' ? 'shows' : 'show'} ${answer}. Count the ${example.groupUnit} in each group; together they make ${noteCount} ${example.groupUnit} in the bar. Other groupings can also be used in this meter, but they are not the grouping shown here.`,
     image: null,
-    notation: { abc: `X:1\nM:${example.signature}\nL:1/8\nK:C\nV:1 clef=treble\n${groupedNotes}|]`, alt: `One bar of ${example.signature} with beat groups marked by ${groupingCue}` },
+    notation: { abc: `X:1\nM:${example.signature}\nL:1/8\nK:C\nV:1 clef=${clef}\n${groupedNotes}|]`, alt: `One bar of ${example.signature} with beat groups marked by ${groupingCue}` },
     userAnswer: null,
   };
 }
@@ -1796,7 +1820,12 @@ function createTonicTriadsTest(questionCount, maximumGrade) {
 function createTimeSignaturesTest(questionCount, maximumGrade) {
   const makers = [makeTimeSignatureQuestion, makeRestIdentificationQuestion, makeTimeSignatureClassificationQuestion,
     makeAdvancedRhythmQuestion, makeIrregularDivisionQuestion, () => makeRhythmGroupingQuestion(maximumGrade)];
-  const candidates = [...barlinePlacementQuestions(maximumGrade), ...runtimeQuestionPool(() => randomFrom(makers)(), questionCount)];
+  const irregularGrouping = maximumGrade >= 5 ? irregularRhythmGroupingQuestions() : [];
+  const candidates = [
+    ...barlinePlacementQuestions(maximumGrade),
+    ...irregularGrouping,
+    ...runtimeQuestionPool(() => randomFrom(makers)(), questionCount),
+  ];
   return selectQuestionsByGrade(candidates, questionCount, maximumGrade);
 }
 

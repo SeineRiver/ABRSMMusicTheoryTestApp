@@ -2,7 +2,7 @@
 // later Grade 4/5 content can be added without changing existing generators.
 import { barlinePlacementQuestions } from './barline-placement.js';
 import { accidentalSelectionQuestions } from './accidental-selection.js';
-import { musicInContextSets } from './music-in-context.js';
+import { musicInContextSets } from './music-in-context.js?v=2.8.7';
 import { BANK, buildExplanation, ensureQuestionMetadata, isTermDistractor, stableQuestionSnapshot } from './question-bank.js';
 import {
   INTERVAL_DIATONIC_STEPS,
@@ -579,8 +579,12 @@ function makeInstrumentTranspositionQuestion() {
 }
 
 function instrumentMelodyQuestions() {
-  // Each row gives a written key and its concert key for a B-flat instrument.
-  const keyPairs = [['C', 'Bb'], ['F', 'Eb'], ['G', 'F'], ['D', 'C']];
+  // Pairs are written key first, concert key second.
+  const instruments = [
+    { name: 'B♭', interval: 'major second', steps: 1, semitones: 2, keys: [['C', 'Bb'], ['F', 'Eb'], ['G', 'F'], ['D', 'C']] },
+    { name: 'A', interval: 'minor third', steps: 2, semitones: 3, keys: [['C', 'A'], ['F', 'D'], ['G', 'E'], ['D', 'B']] },
+    { name: 'F', interval: 'perfect fifth', steps: 4, semitones: 7, keys: [['C', 'F'], ['F', 'Bb'], ['G', 'C'], ['D', 'G']] },
+  ];
   const patterns = [
     [0, 1, 3, 4, 3, 2, 1, 0],
     [2, 1, 3, 4, 5, 4, 2, 0],
@@ -591,46 +595,56 @@ function instrumentMelodyQuestions() {
     note: notes[degree],
     octave: startOctave + Math.floor((NOTE_LETTERS.indexOf(notes[0][0]) + degree) / 7),
   });
-  const score = (key, pitches, alt) => {
+  const score = (key, pitches, alt, useSignature = true) => {
     const [name] = scaleFor(key);
     const signature = KEY_SIGNATURES.find((entry) => entry.key === name);
     const mark = { sharp: '#', flat: 'b', none: '' }[signature.accidental];
     const tokens = pitches.map(({ note, octave }) => {
       const letter = note[0];
-      const implied = signature.notes.includes(letter) ? mark : '';
+      const implied = useSignature && signature.notes.includes(letter) ? mark : '';
       const alteration = note.slice(1);
       if (alteration === implied) return noteToAbc(letter, octave);
       return alteration ? noteToAbc(note, octave) : `=${noteToAbc(letter, octave)}`;
     });
     const bar = (offset) => tokens.slice(offset, offset + 4).join(' ');
-    return { abc: `X:1\nM:4/4\nL:1/4\nK:${key}\n${bar(0)} | ${bar(4)} |]`, alt, barCount: 2 };
+    return { abc: `X:1\nM:4/4\nL:1/4\nK:${useSignature ? key : 'C'}\n${bar(0)} | ${bar(4)} |]`, alt, barCount: 2 };
   };
 
-  return keyPairs.flatMap(([written, concert]) => [true, false].flatMap((toConcert) => {
+  return instruments.flatMap((instrument) => instrument.keys.flatMap(([written, concert]) => [true, false].flatMap((toConcert) => {
+    const { name, interval, steps, semitones } = instrument;
     const sourceKey = toConcert ? written : concert;
     const targetKey = toConcert ? concert : written;
     const [sourceName, , sourceNotes] = scaleFor(sourceKey);
     const [targetName, , targetNotes] = scaleFor(targetKey);
-    // Keep written C4 and concert B-flat3 a second apart.
-    const startOctave = (key) => key === 'Bb' ? 3 : 4;
+    const [, , writtenNotes] = scaleFor(written);
+    const writtenOctave = 4;
+    const concertOctave = writtenOctave + Math.floor((NOTE_LETTERS.indexOf(writtenNotes[0][0]) - steps) / 7);
+    const startOctave = (key) => key === written ? writtenOctave : concertOctave;
     const direction = toConcert ? 'down' : 'up';
-    return patterns.map((degrees) => {
+    return patterns.map((pattern, patternIndex) => {
+      const tryWithoutSignature = name !== 'B♭' && patternIndex === 2;
+      // For the score without a signature, choose a degree altered in both keys.
+      const absorbedDegree = sourceNotes.slice(0, 7).findIndex((note, index) => note.length > 1 && targetNotes[index].length > 1);
+      const withoutSignature = tryWithoutSignature && absorbedDegree >= 0;
       const accidentalIndex = 2;
+      const degrees = pattern.map((degree, index) => withoutSignature && index === accidentalIndex ? absorbedDegree : degree);
+      const showChromaticNote = !withoutSignature;
       const melody = (key, notes, includeAccidental) => degrees.map((degree, index) => {
         const pitch = pitchAt(notes, degree, startOctave(key));
         if (includeAccidental && index === accidentalIndex) pitch.note = raiseMinorScaleNote(pitch.note);
         return pitch;
       });
-      const source = melody(sourceKey, sourceNotes, true);
-      const target = melody(targetKey, targetNotes, true);
-      const plainTarget = melody(targetKey, targetNotes, false);
+      const source = melody(sourceKey, sourceNotes, showChromaticNote);
+      const target = melody(targetKey, targetNotes, showChromaticNote);
+      const wrongAccidental = melody(targetKey, targetNotes, withoutSignature);
       const alteredSource = formatPitchName(source[accidentalIndex].note);
       const alteredTarget = formatPitchName(target[accidentalIndex].note);
-      const ordinaryTarget = formatPitchName(plainTarget[accidentalIndex].note);
+      const ordinaryTarget = formatPitchName(wrongAccidental[accidentalIndex].note);
+      const instrumentLabel = name === 'B♭' ? 'a B♭ instrument' : `an instrument in ${name}`;
       const candidates = shuffle([
         { key: targetKey, pitches: target, correct: true },
-        { key: targetKey, pitches: plainTarget, reason: `The third note reads ${ordinaryTarget}, but ${alteredSource} moves ${direction} a major second to ${alteredTarget}.` },
-        { key: sourceKey, pitches: source, reason: `This repeats the original notes in ${sourceName}. Move every note ${direction} a major second and use the ${targetName} key signature.` },
+        { key: targetKey, pitches: wrongAccidental, reason: `The third note reads ${ordinaryTarget}, but ${alteredSource} moves ${direction} a ${interval} to ${alteredTarget}.` },
+        { key: sourceKey, pitches: source, reason: `This repeats the original notes in ${sourceName}. Move every note ${direction} a ${interval} and use the ${targetName} key signature.` },
         { key: targetKey, pitches: target.map((pitch) => ({ ...pitch, octave: pitch.octave + (toConcert ? 1 : -1) })), reason: 'The spelling is correct, but the entire melody is in the wrong octave. Check the staff position of the first note.' },
       ]);
       const options = ['A', 'B', 'C', 'D'];
@@ -640,19 +654,25 @@ function instrumentMelodyQuestions() {
         questionForm: 'instrument-melody-transposition',
         answerType: 'notation-choice',
         grade: CURRICULUM.questionFormGrades.instrumentTransposition,
-        question: toConcert
-          ? 'This melody is written for a B♭ instrument. Which score shows it at concert pitch, down a major second?'
-          : 'This melody is at concert pitch. Which score shows the part for a B♭ instrument, up a major second?',
+        question: (toConcert
+          ? `This melody is written for ${instrumentLabel}. Which score shows it at concert pitch, down a ${interval}?`
+          : `This melody is at concert pitch. Which score shows the part for ${instrumentLabel}, up a ${interval}?`)
+          + (withoutSignature ? ` The source is in ${sourceName}, with accidentals written in place of a key signature.` : ''),
         answer: correct,
         correct,
         options,
         optionNotations: Object.fromEntries(candidates.map(({ key, pitches }, index) => [options[index], score(key, pitches, `Melody option ${options[index]}`)])),
         optionExplanations: Object.fromEntries(candidates.flatMap(({ reason }, index) => reason ? [[options[index], reason]] : [])),
-        explanation: `Move each note one letter and two semitones ${direction}. The first note goes from ${formatPitchName(source[0].note)} to ${formatPitchName(target[0].note)}, and the key changes from ${sourceName} to ${targetName}. On the third note, ${alteredSource} becomes ${alteredTarget}, so write the accidental that changes ${ordinaryTarget} into ${alteredTarget} in the new key.`,
-        notation: score(sourceKey, source, toConcert ? 'Written melody for a B-flat instrument' : 'Melody at concert pitch'),
+        explanation: `Move each note ${direction} a ${interval} (${semitones} semitones). The first note goes from ${formatPitchName(source[0].note)} to ${formatPitchName(target[0].note)}, and the key changes from ${sourceName} to ${targetName}. On the third note, ${alteredSource} becomes ${alteredTarget}.`
+          + (withoutSignature
+            ? ` The ${targetName} key signature supplies ${alteredTarget}, so no sign is needed on that note.`
+            : target[accidentalIndex].note.length === 1
+              ? ` Write a natural sign to cancel the key signature’s ${ordinaryTarget} at that note.`
+              : ` Write the accidental that changes ${ordinaryTarget} into ${alteredTarget} in the new key.`),
+        notation: score(sourceKey, source, toConcert ? `Written melody for an instrument in ${name}` : 'Melody at concert pitch', !withoutSignature),
       };
     });
-  }));
+  })));
 }
 
 function transposeClefOptions(melody, sourceClef, targetClef, octaveShift) {

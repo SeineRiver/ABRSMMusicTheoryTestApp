@@ -55,6 +55,19 @@ const extracts = [
   },
   {
     grade: 5,
+    keys: ['G'],
+    clefs: ['treble'],
+    meter: '4/4',
+    title: 'A two-bar extract written for a horn in F',
+    bars: () => 'G2 B2 "^★"^c2 d2 | e2 d2 B2 G2 |]',
+    items: [
+      ['sounding-pitch', 'This part is for a horn in F. It sounds a perfect fifth below written pitch. What is the sounding pitch of the first note?', 'C', ['D', 'F', 'G'], 'The written G sounds a perfect fifth lower. Count G–F–E–D–C, inclusive.'],
+      ['concert-key', 'This horn in F part is in written G major. It sounds a perfect fifth lower. What is the concert key?', 'C major', ['D major', 'F major', 'G major'], 'The written tonic G sounds as C. The interval shift preserves the major scale, giving concert C major.'],
+      ['transposed-accidental', 'What accidental is needed at concert pitch for the starred note of this horn in F part? Transpose down a perfect fifth.', 'F♯', ['F♮', 'C♯', 'G♭'], 'The star marks written C♯. Move down a perfect fifth to F♯, keeping the target letter F. The concert key is C major, so write the sharp beside the F.'],
+    ],
+  },
+  {
+    grade: 5,
     keys: ['C', 'G', 'D', 'F'],
     clefs: ['treble'],
     meter: '4/4',

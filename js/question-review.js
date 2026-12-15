@@ -1,3 +1,4 @@
+import { appendListeningControls } from './listening-playback.js';
 import { buildExplanation, ensureQuestionMetadata } from './question-bank.js';
 import { formatChordFunctionAnswer, formatKeySignatureAnswer, formatPitchName, formatRestAnswers, formatTonicTriadAnswer } from './quiz-engine.js';
 import { renderNotation, renderTimeSignaturePrompt } from './notation.js';
@@ -292,6 +293,7 @@ function historyLabelForItem(item) {
 }
 
 function appendHistoryVisual(card, item) {
+  if (item.audioClips?.length) appendListeningControls(card, item.audioClips);
   if (item.timeSignaturePrompt) {
     const notation = document.createElement('div');
     notation.className = 'review-notation';

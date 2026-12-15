@@ -1,13 +1,14 @@
+import { appendListeningControls, stopListeningPlayback } from './listening-playback.js';
 import { barlineFeedback } from './barline-feedback.js';
 import { rhythmEvents, rhythmAccents, createRhythmPlayer } from './rhythm-playback.js';
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.12';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.12';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.12';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.13';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.13';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.13';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.12';
-import { APP_VERSION } from './config.js?v=2.8.12';
+} from './question-review.js?v=2.8.13';
+import { APP_VERSION } from './config.js?v=2.8.13';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -25,7 +26,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.12';
+} from './quiz-engine.js?v=2.8.13';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -43,7 +44,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.12';
+} from './history.js?v=2.8.13';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -157,6 +158,7 @@ function visibleScreen() {
 }
 
 function showScreen(name) {
+  stopListeningPlayback();
   if (name !== 'test') clearRhythmPlayback();
   SCREEN_NAMES.forEach((screen) => $(`${screen}-screen`)?.classList.toggle('hidden', screen !== name));
   $('settings-button')?.setAttribute('aria-expanded', String(name === 'settings'));
@@ -254,6 +256,8 @@ function createTest(questionCount = state.questionCount, category = state.catego
 }
 
 function renderQuestion() {
+  stopListeningPlayback();
+  $('question-listening-controls')?.remove();
   clearRhythmPlayback();
   stopQuestionTimer();
   const item = state.test[state.current];
@@ -325,6 +329,13 @@ function renderQuestion() {
     notationWrap.classList.add('hidden');
   }
 
+  if (item.audioClips?.length) {
+    const controls = appendListeningControls($('question-notation-wrap').parentElement, item.audioClips);
+    if (controls) {
+      controls.id = 'question-listening-controls';
+      $('answers').before(controls);
+    }
+  }
   const answers = $('answers');
   if (['barline-placement', 'rhythm-grouping'].includes(item.questionForm) && item.notation) {
     installRhythmPlayback(item);

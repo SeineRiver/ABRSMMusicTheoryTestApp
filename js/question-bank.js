@@ -363,6 +363,7 @@ function stableQuestionSnapshot(question) {
     question.questionForm || '',
     question.question || '',
     question.image || '',
+    ...(question.audioClips ? [question.audioClips] : []),
     question.notation?.abc?.trim() || '',
     question.timeSignaturePrompt?.label || '',
     question.triad?.clef || '',

@@ -425,3 +425,6 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 .rhythm-playing path { fill: var(--blue, #2457a6); stroke: var(--blue, #2457a6); }
 
 .review-notation .notation-main-note { fill: var(--blue, #2457a6); }
+
+.listening-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 20px; }
+.listening-status { color: var(--muted, #59677d); font-size: .9rem; }

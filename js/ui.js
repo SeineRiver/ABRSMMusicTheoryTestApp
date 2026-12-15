@@ -1,11 +1,11 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.8';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.8';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.8';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.9';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.9';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.9';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.8';
-import { APP_VERSION } from './config.js?v=2.8.8';
+} from './question-review.js?v=2.8.9';
+import { APP_VERSION } from './config.js?v=2.8.9';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -23,7 +23,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.8';
+} from './quiz-engine.js?v=2.8.9';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -41,7 +41,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.8';
+} from './history.js?v=2.8.9';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -1519,6 +1519,9 @@ function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) 
       const match = /^▿(\d+)$/.exec(marker.textContent);
       if (match) marker.classList.toggle('barline-marked', selected.has(Number(match[1])));
     });
+    $('question-notation').querySelectorAll('.placed-barline').forEach((line) => {
+      line.classList.toggle('visible', selected.has(Number(line.dataset.gap)));
+    });
   };
   numbers.forEach((number) => {
     const button = document.createElement('button');
@@ -1547,8 +1550,29 @@ function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) 
         if (!match) return;
         const number = Number(match[1]);
         marker.classList.add('barline-gap');
-        // Give the small annotation a larger pointer target while retaining native buttons below.
+        const svg = marker.closest('svg');
+        const staff = svg?.querySelector('.abcjs-staff');
+        const staffLines = [...(staff?.children || [])]
+          .map((line) => line.getBBox())
+          .filter((box) => box.width > 50 && box.height <= 2);
+        const heads = [...(svg?.querySelectorAll('.abcjs-notehead') || [])]
+          .map((head) => head.getBBox()).sort((a, b) => a.x - b.x);
         const bounds = marker.getBBox();
+        const previous = heads.filter((head) => head.x + head.width <= bounds.x + 2).at(-1);
+        const following = heads.find((head) => head.x > bounds.x);
+        if (svg && staffLines.length === 5 && previous && following) {
+          const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          const x = (previous.x + previous.width + following.x) / 2;
+          const ys = staffLines.map((box) => box.y);
+          line.setAttribute('x1', x);
+          line.setAttribute('x2', x);
+          line.setAttribute('y1', Math.min(...ys));
+          line.setAttribute('y2', Math.max(...ys));
+          line.setAttribute('class', 'placed-barline');
+          line.dataset.gap = number;
+          svg.appendChild(line);
+        }
+        // Give the small annotation a larger pointer target while retaining native buttons below.
         const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         hit.setAttribute('x', bounds.x - 3);
         hit.setAttribute('y', bounds.y - 4);

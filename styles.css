@@ -401,3 +401,10 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
   .stats-mobile-details { display: grid; gap: 3px; margin-top: 4px; color: var(--muted); font-size: 0.73rem; font-weight: 400; }
 }
 .stats-no-mistakes { color: var(--green); font-size: 0.8rem; }
+
+.accidental-selection-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.accidental-selection-controls button { min-height: 44px; }

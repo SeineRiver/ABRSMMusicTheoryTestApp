@@ -1,5 +1,6 @@
 // The app keeps the syllabus data separate from question generation so that
 // later Grade 4/5 content can be added without changing existing generators.
+import { accidentalSelectionQuestions } from './accidental-selection.js';
 import { musicInContextSets } from './music-in-context.js';
 import { BANK, buildExplanation, ensureQuestionMetadata, isTermDistractor, stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -1800,7 +1801,7 @@ function createTimeSignaturesTest(questionCount, maximumGrade) {
 
 function createKeySignaturesTest(questionCount, maximumGrade) {
   const makers = [makeKeySignatureQuestion, makeScaleQuestion, makeMelodyKeyQuestion, makeScaleDegreeQuestion, makeChromaticScaleQuestion];
-  const candidates = makers.flatMap((maker) => runtimeQuestionPool(maker, questionCount));
+  const candidates = [...accidentalSelectionQuestions(), ...makers.flatMap((maker) => runtimeQuestionPool(maker, questionCount))];
   return selectBalancedQuestionsByGrade(candidates, questionCount, maximumGrade);
 }
 

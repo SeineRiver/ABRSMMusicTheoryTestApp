@@ -26,6 +26,15 @@ function formatHistoryAnswer(item, value) {
   if (item?.answerType === 'key-signature') return formatKeySignatureAnswer(typeof value === 'string' ? value : JSON.stringify(value));
   if (item?.answerType === 'rest-identification') return formatRestAnswers(typeof value === 'string' ? value : JSON.stringify(value));
   if (item?.answerType === 'tonic-triad') return formatTonicTriadAnswer(typeof value === 'string' ? value : JSON.stringify(value));
+  if (item?.answerType === 'accidental-selection') {
+    const numbers = deserializeHistoryValue(value);
+    if (!Array.isArray(numbers)) return '';
+    const expected = value === item.correct;
+    return numbers.map((number) => {
+      const note = item.accidentalNotes?.find((candidate) => candidate.number === number);
+      return expected && note?.written ? `Note ${number} (${note.letter}${note.written})` : `Note ${number}`;
+    }).join(', ');
+  }
   if (item?.answerType === 'chord-function-labeling') return formatChordFunctionAnswer(value);
   if (Array.isArray(value)) return value.join(', ');
   if (typeof value === 'object') return JSON.stringify(value);
@@ -40,6 +49,20 @@ function buildWrongAnswerExplanation(item, selectedValue) {
   const correct = formatHistoryAnswer(item, item?.correct);
   const optionExplanation = item?.optionExplanations?.[String(selectedValue)];
   if (typeof optionExplanation === 'string' && optionExplanation.trim()) return optionExplanation;
+  if (item?.answerType === 'accidental-selection') {
+    const numbers = deserializeHistoryValue(selectedValue);
+    if (Array.isArray(numbers)) {
+      return (item.accidentalNotes || []).flatMap(({ number, letter, accidental, written }) => {
+        if (written && !numbers.includes(number)) return [`Note ${number} needs ${letter}${written} because it is the first occurrence of that pitch in the bar.`];
+        if (!written && numbers.includes(number)) {
+          return [accidental
+            ? `Note ${number} is already ${letter}${accidental} from earlier in the bar.`
+            : `Note ${number} is ${letter} natural in this key.`];
+        }
+        return [];
+      }).join(' ');
+    }
+  }
   if (item?.answerType === 'key-signature') {
     const parse = (value) => {
       if (!value || value === 'none') return { accidental: 'none', notes: [] };
@@ -243,6 +266,7 @@ function isReplayableQuestion(item) {
   }
   if (item.answerType === 'tonic-triad') return Boolean(item.triad);
   if (item.answerType === 'rest-identification') return item.restCount > 0;
+  if (item.answerType === 'accidental-selection') return Boolean(item.accidentalNotes?.length);
   if (item.questionForm === 'named-interval') return Boolean(item.interval && item.notation?.root && item.options?.length);
   if (['key-signature', 'chord-function-labeling'].includes(item.answerType)) return true;
   return Boolean(item.options?.length);

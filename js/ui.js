@@ -1,11 +1,11 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.2';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.2';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.2';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.3';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.3';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.3';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.2';
-import { APP_VERSION } from './config.js?v=2.8.2';
+} from './question-review.js?v=2.8.3';
+import { APP_VERSION } from './config.js?v=2.8.3';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -23,7 +23,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.2';
+} from './quiz-engine.js?v=2.8.3';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -41,7 +41,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.2';
+} from './history.js?v=2.8.3';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -275,7 +275,7 @@ function renderQuestion() {
   $('practice-wrong-feedback').classList.add('hidden');
   $('practice-wrong-feedback-text').textContent = '';
   $('practice-explanation-text').textContent = '';
-  const requiresSubmitButton = ['key-signature', 'rest-identification', 'tonic-triad', 'chord-function-labeling'].includes(item.answerType);
+  const requiresSubmitButton = ['key-signature', 'rest-identification', 'tonic-triad', 'chord-function-labeling', 'accidental-selection'].includes(item.answerType);
   $('next-button').classList.toggle('hidden', !requiresSubmitButton);
   $('next-button').disabled = true;
   $('next-button').textContent = requiresSubmitButton ? 'Complete the answer' : '';
@@ -327,6 +327,11 @@ function renderQuestion() {
   answers.classList.toggle('rest-identification-answers', item.answerType === 'rest-identification');
   if (item.answerType === 'key-signature') {
     renderKeySignatureAnswers(item);
+    startQuestionTimer();
+    return;
+  }
+  if (item.answerType === 'accidental-selection') {
+    renderAccidentalSelection(item);
     startQuestionTimer();
     return;
   }
@@ -1488,6 +1493,38 @@ function renderTonicTriadAnswers(item) {
   update();
 }
 
+function renderAccidentalSelection(item) {
+  const builder = document.createElement('div');
+  builder.className = 'accidental-selection-builder';
+  const controls = document.createElement('div');
+  controls.className = 'accidental-selection-controls';
+  controls.setAttribute('role', 'group');
+  controls.setAttribute('aria-label', 'Numbered notes');
+  const selected = new Set();
+  const submit = $('next-button');
+  submit.textContent = 'Submit selected notes';
+  item.accidentalNotes.forEach(({ number }) => {
+    const button = document.createElement('button');
+    button.className = 'key-mode-button';
+    button.type = 'button';
+    button.textContent = number;
+    button.setAttribute('aria-label', `Note ${number}`);
+    button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => {
+      if (state.locked) return;
+      if (selected.has(number)) selected.delete(number);
+      else selected.add(number);
+      button.classList.toggle('selected', selected.has(number));
+      button.setAttribute('aria-pressed', String(selected.has(number)));
+      state.selected = selected.size ? JSON.stringify([...selected].sort((a, b) => a - b)) : null;
+      submit.disabled = !state.selected;
+    });
+    controls.appendChild(button);
+  });
+  builder.appendChild(controls);
+  $('answers').appendChild(builder);
+}
+
 function renderChordFunctionAnswers() {
   const answers = $('answers');
   const builder = document.createElement('section');
@@ -1719,7 +1756,7 @@ function showInlineWrongFeedback(item, selectedValue) {
   const explanation = buildWrongAnswerExplanation(item, selectedValue);
   const selectedOption = [...$('answers').querySelectorAll('.answer-option')]
     .find((button) => button.dataset.answer === String(selectedValue));
-  const target = selectedOption || $('answers').querySelector('.key-signature-builder, .tonic-triad-builder, .rest-value-builder, .chord-function-builder');
+  const target = selectedOption || $('answers').querySelector('.key-signature-builder, .tonic-triad-builder, .rest-value-builder, .chord-function-builder, .accidental-selection-builder');
   if (!target) return false;
   const note = document.createElement('span');
   note.className = 'answer-inline-explanation';

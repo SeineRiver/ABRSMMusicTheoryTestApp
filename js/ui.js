@@ -1,13 +1,13 @@
 import { barlineFeedback } from './barline-feedback.js';
 import { rhythmEvents, rhythmAccents, createRhythmPlayer } from './rhythm-playback.js';
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.11';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.11';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.11';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.12';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.12';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.12';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.11';
-import { APP_VERSION } from './config.js?v=2.8.11';
+} from './question-review.js?v=2.8.12';
+import { APP_VERSION } from './config.js?v=2.8.12';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -25,7 +25,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.11';
+} from './quiz-engine.js?v=2.8.12';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -43,7 +43,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.11';
+} from './history.js?v=2.8.12';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -237,7 +237,11 @@ function createTest(questionCount = state.questionCount, category = state.catego
   state.questionCount = questionCount;
   setActiveCategory(category);
   const generate = categoryGenerators[category] || createTermsTest;
-  state.test = generate(questionCount, state.grade);
+  const recentContextIds = category === 'music-in-context'
+    ? practiceHistory.attempts.filter((attempt) => attempt.category === category)
+      .slice(0, 60).map((attempt) => attempt.questionId)
+    : [];
+  state.test = generate(questionCount, state.grade, recentContextIds);
   startPracticeSession(questionCount);
   state.current = 0;
   state.score = 0;

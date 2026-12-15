@@ -62,6 +62,53 @@ test('all question categories stay within the selected grade and have coherent a
 
 const { parseOnly } = createRequire(import.meta.url)('../vendor/abcjs-basic-min.js');
 
+test('orchestra scenarios have distinct prompts and coherent choices at every grade', async () => {
+  const { orchestraContextSets } = await import('../js/orchestra-context.js');
+  const questions = orchestraContextSets().flat();
+  assert.equal(questions.length, 30);
+  assert.equal(new Set(questions.map((question) => question.question)).size, 30);
+  for (let grade = 1; grade <= 5; grade += 1) {
+    assert.equal(questions.filter((question) => question.grade === grade).length, 6);
+  }
+  for (const question of questions) {
+    assert.equal(new Set(question.options).size, 4);
+    assert.ok(question.options.includes(question.correct));
+    assert.equal(Object.keys(question.optionExplanations).length, 3);
+  }
+});
+
+test('Music in Context includes distinct scores and prefers unseen questions', async () => {
+  const { musicInContextSets } = await import('../js/music-in-context.js');
+  const sets = musicInContextSets();
+  for (let grade = 1; grade <= 5; grade += 1) {
+    const scores = sets.filter((set) => set[0].grade === grade && set[0].notation).map((set) => set[0].notation.abc);
+    assert.ok(new Set(scores).size >= 6, `Grade ${grade} needs more distinct scores`);
+    for (const abc of scores) assert.equal(parseOnly(abc)[0].warnings?.length || 0, 0, abc);
+  }
+  const first = withSeed(12, () => engine.createMusicInContextTest(5, 5));
+  const recent = first.map((question) => question.questionId);
+  const next = withSeed(12, () => engine.createMusicInContextTest(5, 5, recent));
+  assert.ok(next.every((question) => !recent.includes(question.questionId)));
+});
+
+test('Music in Context distributes questions across descending grades', () => {
+  const expected = {
+    1: [15],
+    2: [7, 8],
+    3: [3, 4, 8],
+    4: [1, 2, 4, 8],
+    5: [1, 1, 1, 4, 8],
+  };
+  for (let grade = 1; grade <= 5; grade += 1) {
+    for (let seed = 1; seed <= 10; seed += 1) {
+      const questions = withSeed(seed, () => engine.createMusicInContextTest(15, grade));
+      assert.equal(questions.length, 15);
+      assert.deepEqual(Array.from({ length: grade }, (_, i) => questions.filter((q) => q.grade === i + 1).length), expected[grade]);
+      assert.equal(new Set(questions.map((q) => q.questionId)).size, 15);
+    }
+  }
+});
+
 test('minor scale notation cancels flats and preserves double sharps in every register', () => {
   for (const [key, letter, accidental] of [
     ['G♯ minor', 'F', 'dblsharp'],

@@ -3,7 +3,7 @@
 import { ornamentQuestions } from './ornament-questions.js';
 import { barlinePlacementQuestions } from './barline-placement.js';
 import { accidentalSelectionQuestions } from './accidental-selection.js';
-import { musicInContextSets } from './music-in-context.js?v=2.8.11';
+import { musicInContextSets } from './music-in-context.js?v=2.8.12';
 import { BANK, buildExplanation, ensureQuestionMetadata, isTermDistractor, stableQuestionSnapshot } from './question-bank.js';
 import {
   INTERVAL_DIATONIC_STEPS,
@@ -1840,13 +1840,48 @@ function runtimeQuestionPool(makeQuestion, count) {
   return Array.from({ length: Math.max(80, count * 16) }, makeQuestion);
 }
 
-function createMusicInContextTest(questionCount, maximumGrade) {
+function createMusicInContextTest(questionCount, maximumGrade, recentQuestionIds = []) {
   const sets = musicInContextSets().filter((set) => set[0].grade <= maximumGrade);
-  const focus = shuffle(sets.filter((set) => set[0].grade === maximumGrade));
-  const review = shuffle(sets.filter((set) => set[0].grade < maximumGrade));
-  const ordered = focus.flatMap((set, index) => [set, ...(review[index] ? [review[index]] : [])])
-    .concat(review.slice(focus.length));
-  return ordered.flat().slice(0, questionCount).map((question) => ensureQuestionMetadata({
+  const grades = [...new Set(sets.map((set) => set[0].grade))].sort((a, b) => b - a);
+  const selected = [];
+  const seen = new Set();
+  const recent = new Set(recentQuestionIds);
+  let remaining = questionCount;
+  const take = (pool, count) => {
+    let taken = 0;
+    const blocks = shuffle(pool).map((set) => ({
+      questions: shuffle(set).sort((a, b) => Number(recent.has(ensureQuestionMetadata(a).questionId))
+        - Number(recent.has(ensureQuestionMetadata(b).questionId))),
+      selected: [],
+    }));
+    // Spread observations across extracts before returning to the same score.
+    for (let round = 0; blocks.some((block) => round < block.questions.length) && taken < count; round += 1) {
+      const candidates = blocks.filter((block) => block.questions[round]);
+      candidates.sort((a, b) => Number(recent.has(ensureQuestionMetadata(a.questions[round]).questionId))
+        - Number(recent.has(ensureQuestionMetadata(b.questions[round]).questionId)));
+      for (const block of candidates) {
+        if (taken >= count) break;
+        const question = block.questions[round];
+        if (!question) continue;
+        const identity = questionIdentity(question);
+        if (seen.has(identity)) continue;
+        seen.add(identity);
+        block.selected.push(question);
+        taken += 1;
+      }
+    }
+    selected.push(...blocks.filter((block) => block.selected.length).map((block) => block.selected));
+    return taken;
+  };
+  grades.forEach((grade, index) => {
+    const lowerGrades = grades.length - index - 1;
+    const target = lowerGrades === 0 ? remaining
+      : Math.max(0, Math.min(Math.ceil(remaining / 2), remaining - Math.min(lowerGrades, remaining)));
+    remaining -= take(sets.filter((set) => set[0].grade === grade), target);
+  });
+  if (remaining > 0) take(sets, remaining);
+  // Keep questions about the same extract together.
+  return shuffle(selected).flat().map((question) => ensureQuestionMetadata({
     ...question,
     options: shuffle(question.options),
   }));

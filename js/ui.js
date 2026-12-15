@@ -1,11 +1,11 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.5';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.5';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.5';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.6';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.6';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.6';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.5';
-import { APP_VERSION } from './config.js?v=2.8.5';
+} from './question-review.js?v=2.8.6';
+import { APP_VERSION } from './config.js?v=2.8.6';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -23,7 +23,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.5';
+} from './quiz-engine.js?v=2.8.6';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -41,7 +41,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.5';
+} from './history.js?v=2.8.6';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,

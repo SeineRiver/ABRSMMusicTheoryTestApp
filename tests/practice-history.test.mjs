@@ -142,7 +142,7 @@ test('wrong-option feedback uses the selected distractor reason and diagnoses in
   }, 'sharp:C,F'), /position 1 is F♯; you entered C♯/);
   assert.match(buildWrongAnswerExplanation({
     answerType: 'tonic-triad', correct: JSON.stringify({ signature: 'none', notes: ['C', 'E', 'G'] }),
-  }, JSON.stringify({ signature: 'none', notes: ['C', 'F', 'G'] })), /third is F; it should be E/);
+  }, JSON.stringify({ signature: 'none', notes: ['C', 'F', 'G'] })), /triad is missing E/);
   assert.match(buildWrongAnswerExplanation({
     answerType: 'rest-identification', correct: JSON.stringify([{ units: 8, dotted: false }]),
   }, JSON.stringify([{ units: 4, dotted: false }])), /first rest is quaver rest; it should be crotchet rest/);

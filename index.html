@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="ABRSM Grade 1–5 music theory quiz, including terms, signs, notation, and intervals." />
     <title>Music Theory Quiz</title>
-    <link rel="stylesheet" href="styles.css?v=2.8.1" />
+    <link rel="stylesheet" href="styles.css?v=2.8.2" />
     <script src="interval-matrix.js" defer></script>
     <script src="vendor/abcjs-basic-min.js?v=6.7.3" defer></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script>
       window.ABRSM_HISTORY_API_URL = 'https://api.abrsm.huynq.me/api/v1/history/sync';
     </script>
-    <script type="module" src="app.js?v=2.8.1"></script>
+    <script type="module" src="app.js?v=2.8.2"></script>
   </head>
   <body>
     <main class="app-shell">
@@ -145,12 +145,13 @@
       <section id="test-screen" class="screen" aria-live="polite">
         <div class="category-selector" role="group" aria-label="Choose a question category">
           <div class="category-buttons">
-            <button class="category-button active" type="button" data-category="terms" aria-pressed="true">Terms, Signs, and Notations</button>
+            <button class="category-button active" type="button" data-category="terms" aria-pressed="true">Terms, Signs &amp; Instruments</button>
             <button class="category-button" type="button" data-category="intervals" aria-pressed="false">Intervals</button>
-            <button class="category-button" type="button" data-category="pitches" aria-pressed="false">Pitch</button>
-            <button class="category-button" type="button" data-category="tonic-triads" aria-pressed="false">Tonic triads</button>
-            <button class="category-button" type="button" data-category="time-signatures" aria-pressed="false">Time signatures</button>
-            <button class="category-button" type="button" data-category="key-signatures" aria-pressed="false">Key signatures</button>
+            <button class="category-button" type="button" data-category="pitches" aria-pressed="false">Pitch &amp; Transposition</button>
+            <button class="category-button" type="button" data-category="tonic-triads" aria-pressed="false">Triads &amp; Chords</button>
+            <button class="category-button" type="button" data-category="time-signatures" aria-pressed="false">Rhythm</button>
+            <button class="category-button" type="button" data-category="key-signatures" aria-pressed="false">Keys &amp; Scales</button>
+            <button class="category-button" type="button" data-category="music-in-context" aria-pressed="false">Music in Context</button>
           </div>
         </div>
         <p id="adaptive-session-banner" class="adaptive-session-banner hidden" role="status"></p>

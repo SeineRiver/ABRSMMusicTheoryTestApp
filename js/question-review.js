@@ -1,16 +1,17 @@
 import { buildExplanation, ensureQuestionMetadata } from './question-bank.js';
-import { formatChordFunctionAnswer, formatKeySignatureAnswer, formatRestAnswers, formatTonicTriadAnswer } from './quiz-engine.js';
+import { formatChordFunctionAnswer, formatKeySignatureAnswer, formatPitchName, formatRestAnswers, formatTonicTriadAnswer } from './quiz-engine.js';
 import { renderNotation, renderTimeSignaturePrompt } from './notation.js';
 
 function categoryLabel(category) {
   return {
     intervals: 'Intervals',
-    pitches: 'Pitch',
-    'tonic-triads': 'Tonic triads',
-    'key-signatures': 'Key signatures',
-    'time-signatures': 'Time signatures',
+    pitches: 'Pitch & Transposition',
+    'tonic-triads': 'Triads & Chords',
+    'key-signatures': 'Keys & Scales',
+    'time-signatures': 'Rhythm',
+    'music-in-context': 'Music in Context',
     'adaptive-practice': 'Adaptive practice',
-    terms: 'Terms & signs',
+    terms: 'Terms, Signs & Instruments',
   }[category] || 'Music theory';
 }
 
@@ -89,14 +90,11 @@ function buildWrongAnswerExplanation(item, selectedValue) {
         const got = formatKeySignatureAnswer(chosen.signature);
         return `Your key signature is ${got}; this question requires ${wanted}. Check both the accidental type and the number and order of notes in the signature zone.`;
       }
-      const index = expected.notes.findIndex((note, noteIndex) => note !== chosen.notes[noteIndex]);
-      if (index >= 0) {
-        const names = ['root', 'third', 'fifth'];
-        const got = chosen.notes[index] ? formatHistoryAnswer({ answerType: 'tonic-triad' }, JSON.stringify({ signature: 'none', notes: [chosen.notes[index]] })).replace(/^No key signature; notes: /, '') : 'no note';
-        const wanted = formatHistoryAnswer({ answerType: 'tonic-triad' }, JSON.stringify({ signature: 'none', notes: [expected.notes[index]] })).replace(/^No key signature; notes: /, '');
-        return `The ${names[index] || `note ${index + 1}`} is ${got}; it should be ${wanted}. Keep the tonic-triad notes in root, third, fifth order and apply accidentals in the requested zone.`;
-      }
-      if (chosen.notes.length !== expected.notes.length) return `You entered ${chosen.notes.length} triad notes; this answer needs exactly the root, third, and fifth.`;
+      if (chosen.notes.length !== expected.notes.length) return `You entered ${chosen.notes.length} notes. This question needs exactly three: the root, third, and fifth.`;
+      const showNote = (note) => formatPitchName(note);
+      const missing = expected.notes.filter((note) => !chosen.notes.includes(note));
+      if (missing.length) return `This triad is missing ${missing.map(showNote).join(', ')}. Check the root, third, fifth, and their accidentals.`;
+      if (chosen.notes[0] !== expected.notes[0]) return `The root, ${showNote(expected.notes[0])}, must be the lowest note for root position. Your lowest note was ${showNote(chosen.notes[0])}.`;
     }
   }
   if (item?.answerType === 'chord-function-labeling') {
@@ -164,7 +162,7 @@ function buildWrongAnswerExplanation(item, selectedValue) {
     case 'chromatic-scale':
       return `${selected} does not include every consecutive semitone from the starting note to the octave. The passage is a ${correct}; check the half steps between E–F and B–C as well. ${item.explanation || ''}`.trim();
     case 'triad-builder':
-      return `Check the root, third, and fifth in order. Apply written accidentals to the correct note, or place them in the key signature when the question asks for one. ${item.explanation || ''}`.trim();
+      return `Check the root, third, and fifth, with the root lowest. Apply written accidentals to the correct note, or place them in the key signature when the question asks for one. ${item.explanation || ''}`.trim();
     case 'triad-inversion':
       return `${selected} would put a different chord tone in the bass. Identify the lowest note first; the shown triad is ${correct}. ${item.explanation || ''}`.trim();
     case 'missing-rest':

@@ -4,7 +4,7 @@ const INTERVALS = Object.freeze([
   Object.freeze({ id: 'P1', name: 'Perfect Unison', number: 1, steps: 0, semitones: 0, grade: 3 }),
   Object.freeze({ id: 'aug1', name: 'Augmented Unison', number: 1, steps: 0, semitones: 1, grade: 5 }),
   Object.freeze({ id: 'dim2', name: 'Diminished 2nd', number: 2, steps: 1, semitones: 0, grade: 5 }),
-  Object.freeze({ id: 'm2', name: 'Minor 2nd', number: 2, steps: 1, semitones: 1, grade: 3 }),
+  Object.freeze({ id: 'm2', name: 'Minor 2nd', number: 2, steps: 1, semitones: 1, grade: 4 }),
   Object.freeze({ id: 'M2', name: 'Major 2nd', number: 2, steps: 1, semitones: 2, grade: 3 }),
   Object.freeze({ id: 'aug2', name: 'Augmented 2nd', number: 2, steps: 1, semitones: 3, grade: 4 }),
   Object.freeze({ id: 'dim3', name: 'Diminished 3rd', number: 3, steps: 2, semitones: 2, grade: 5 }),

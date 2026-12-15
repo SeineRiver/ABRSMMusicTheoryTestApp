@@ -6,7 +6,7 @@ const RAW_BANK = {
     ['A tempo means:', "Return to the former speed ('in time')"], ['Al fine means:', 'Until the end'], ['Allegro moderato means:', 'Moderately quick'], ['Da capo al fine (D.C. al fine) means:', 'Repeat from the beginning and stop at the marked ending'], ['MM. crotchet = 120 means:', "Maelzel's metronome, 120 beats per minute"], ['Pause or fermata means:', 'Hold for longer than written'], ['Ottava sign (8va) means:', 'Play one octave higher than written'], ['Poco a poco means:', 'Little by little']
   ],
   2: [
-    ['a means:', 'To, at, or in (depending on the phrase)'], ['a, alla means:', 'In the manner of'], ['Allargando means:', 'Broadening'], ['Andantino means:', 'Slightly faster than andante'], ['Assai means:', 'Very'], ['Con, col means:', 'With'], ['Dolce means:', 'Sweet'], ['e, ed means:', 'And'], ['Espressivo means:', 'Expressive'], ['fp (forte-piano) means:', 'Loud then immediately quiet'], ['Giocoso means:', 'Playful'], ['Grave means:', 'Very slow, solemn'], ['Grazioso means:', 'Graceful'], ['Larghetto means:', 'Rather slow (but not as slow as largo)'], ['Largo means:', 'Slow'], ['Ma means:', 'But'], ['Maestoso means:', 'Majestic'], ['Meno means:', 'Less'], ['Molto means:', 'Much'], ['Mosso, moto means:', 'Movement'], ['Non means:', 'Not'], ['Piu means:', 'More'], ['Presto means:', 'Fast'], ['Senza means:', 'Without'], ['sf, sfz (sforzando) means:', 'Forced, accented'], ['Simile (or sim.) means:', 'In the same way'], ['Sostenuto means:', 'Sustained'], ['Tenuto means:', 'Hold for the full written value'], ['Troppo means:', 'Too much'], ['Vivace, vivo means:', 'Lively, quick'], ['Dots inside the slur mark mean:', 'Semi-staccato', 'assets/grade2/image5.png'], ['These wedge shapes above and below the notes mean:', 'Staccatissimo (super-staccato)', 'assets/grade2/image6.png'], ['The lines above and below these notes mean:', 'Tenuto (held with slight pressure)', 'assets/grade2/image7.png'],
+    ['a means:', 'To, at, or in (depending on the phrase)'], ['a, alla means:', 'In the manner of'], ['Allargando means:', 'Broadening'], ['Andantino means:', 'Usually slightly faster than andante, but can mean slightly slower'], ['Assai means:', 'Very'], ['Con, col means:', 'With'], ['Dolce means:', 'Sweet'], ['e, ed means:', 'And'], ['Espressivo means:', 'Expressive'], ['fp (forte-piano) means:', 'Loud then immediately quiet'], ['Giocoso means:', 'Playful'], ['Grave means:', 'Very slow, solemn'], ['Grazioso means:', 'Graceful'], ['Larghetto means:', 'Rather slow (but not as slow as largo)'], ['Largo means:', 'Slow'], ['Ma means:', 'But'], ['Maestoso means:', 'Majestic'], ['Meno means:', 'Less'], ['Molto means:', 'Much'], ['Mosso, moto means:', 'Movement'], ['Non means:', 'Not'], ['Piu means:', 'More'], ['Presto means:', 'Fast'], ['Senza means:', 'Without'], ['sf, sfz (sforzando) means:', 'Forced, accented'], ['Simile (or sim.) means:', 'In the same way'], ['Sostenuto means:', 'Sustained'], ['Tenuto means:', 'Hold for the full written value'], ['Troppo means:', 'Too much'], ['Vivace, vivo means:', 'Lively, quick'], ['Dots inside the slur mark mean:', 'Semi-staccato', 'assets/grade2/image5.png'], ['These wedge shapes above and below the notes mean:', 'Staccatissimo (super-staccato)', 'assets/grade2/image6.png'], ['The lines above and below these notes mean:', 'Tenuto (held with slight pressure)', 'assets/grade2/image7.png'],
     ['Alla marcia means:', 'In the style of a march'], ['Con moto means:', 'With movement'], ['Meno mosso means:', 'Less movement (slower)'], ['Non troppo means:', 'Not too much'], ['Piu mosso means:', 'More speed (faster)'], ['Accent sign means:', 'Play strongly'], ['Mezzo-staccato means:', 'Moderately short and detached'], ['Marcato sign means:', 'A strong accent'], ['Staccatissimo means:', 'Extremely short and detached']
   ],
   3: [
@@ -18,7 +18,7 @@ const RAW_BANK = {
     ['Alla breve means:', 'Two minims (half notes) per bar'], ['Assai means:', 'Very'], ['Come prima means:', 'As before'], ['Comodo / Tempo comodo means:', 'At a comfortable speed'], ['Con brio means:', 'With vigour, spirit'], ['Deciso means:', 'With determination, decisive'], ['Larghetto means:', 'Less slow than largo'], ['Mesto means:', 'Sad, mournful'], ['Misterioso means:', 'Mysterious'], ['Ritmico means:', 'Rhythmic'], ['Rubato / Tempo rubato means:', 'With some freedom of time/rhythm'], ['Sempre means:', 'Always'], ['Stringendo means:', 'Gradually getting faster'],
     ['Arco means:', 'Play with the bow (after pizzicato)'], ['Pizzicato means:', 'Plucked'], ['Con sordini (con sord.) / avec sourdines means:', 'With mutes'], ['Senza sordini / sans sourdines means:', 'Without mutes'], ['Sul G / Sul D means:', 'Play on the specified string'], ['The down-bow and up-bow signs show:', 'Down-bow and up-bow: direction of the bow stroke'], ['A slur over string notes means:', 'Play the notes in one bow stroke (legato)', 'assets/grade4/string-slur.png'],
     ['Una corda means:', 'Press the left pedal (softer sound)'], ['Tre corde means:', 'Release the left pedal'], ['This pedal line means:', 'Indicates when to depress and release the sustain (right) pedal', 'assets/grade4/pedal-line.png'],
-    ['The tr sign means:', 'Trill: repeated rapid alternation between the note and the note above'], ['This turn sign means:', 'Turn: note above, main note, note below, main note', 'assets/grade4/turn.png'], ['This upper mordent sign means:', 'Upper mordent: main note, note above, main note quickly', 'assets/grade4/upper-mordent.png'], ['This lower mordent sign means:', 'Lower mordent: main note, note below, main note quickly', 'assets/grade4/lower-mordent.png'], ['This slashed grace note means:', 'Acciaccatura: a crushed grace note played as quickly as possible before the main note', 'assets/grade4/acciaccatura.png'], ['This unslashed grace note means:', 'Appoggiatura: an expressive grace note that takes a fixed portion of the main note\'s value', 'assets/grade4/appoggiatura.png'],
+    ['The tr sign means:', 'Trill: repeated rapid alternation between the note and the note above'], ['This turn sign means:', 'Turn: note above, main note, note below, main note', 'assets/grade4/turn.png'], ['This upper mordent sign means:', 'Upper mordent: main note, note above, main note quickly', 'assets/grade4/upper-mordent.png'], ['This lower mordent sign means:', 'Lower mordent: main note, note below, main note quickly', 'assets/grade4/lower-mordent.png'], ['This slashed grace note means:', 'Acciaccatura: a crushed grace note played as quickly as possible before the main note', 'assets/grade4/acciaccatura.png'], ['This unslashed grace note means:', 'Appoggiatura: a leaning grace note that takes time from the main note\'s value', 'assets/grade4/appoggiatura.png'],
     ['a means:', 'To, at'], ['Animé means:', 'Animated, lively'], ['Assez means:', 'Enough, sufficiently'], ['Avec means:', 'With'], ['Cedez means:', 'Yield, relax the speed'], ['Douce means:', 'Sweet'], ['En dehors means:', 'Prominent'], ['Et means:', 'And'], ['Legerement means:', 'Light'], ['Lent means:', 'Slow'], ['Mais means:', 'But'], ['Moins means:', 'Less'], ['Modéré means:', 'At a moderate speed'], ['Non means:', 'Not'], ['Peu means:', 'Little'], ['Plus means:', 'More'], ['Presser means:', 'Hurry'], ['Ralentir means:', 'Slow down'], ['Retenu means:', 'Held back'], ['Sans means:', 'Without'], ['Tres means:', 'Very'], ['Un, une means:', 'One'], ['Vif means:', 'Lively'], ['Vite means:', 'Quick']
   ],
   5: [
@@ -216,7 +216,7 @@ const EXPLANATION_OVERRIDES = {
   'da capo means:': 'Da capo means go back to the beginning and play from there.',
   'dal segno means:': 'Dal segno means return to the sign and continue from there.',
   'da capo al fine (d.c. al fine) means:': 'D.C. al fine means return to the beginning and continue until the word Fine.',
-  'andantino means:': 'Andantino is a tempo direction related to Andante; in this bank it means slightly faster than a walking pace.',
+  'andantino means:': 'Andantino usually means slightly faster than andante. In some music it means slightly slower; use the musical context.',
   'largo means:': 'Largo indicates a broad, slow tempo.',
   'larghetto means:': 'Larghetto is rather slow, but not as slow as Largo.',
   'presto means:': 'Presto indicates a very fast tempo.',
@@ -257,7 +257,7 @@ const TERM_GUIDANCE = {
   'pause or fermata': 'This lengthens a note or rest beyond its written value. Unlike a tenuto mark, it does not simply ask for the full written duration.',
   'ottava sign (8va)': 'This changes the sounding pitch by an octave. It is a pitch/register instruction, unlike a tie or slur, which affects connection and phrasing.',
   allargando: 'This usually means broadening, often by becoming slower and sometimes louder. It is more than simply holding back one note as in ritenuto.',
-  andantino: 'This is related to Andante but is slightly faster in this syllabus bank. It should not be treated as another word for Adagio.',
+  andantino: 'Andantino is close to andante, usually a little faster. Some composers use it for a slightly slower tempo.',
   grave: 'This combines a very slow tempo with a solemn character. Largo and Lento are slow, but do not necessarily imply the same seriousness.',
   larghetto: 'This is rather slow but not as slow as Largo. The suffix helps distinguish it from the broader, slower Largo.',
   largo: 'This is a broad, slow tempo. Larghetto is somewhat less slow, while Grave adds a solemn character.',
@@ -398,18 +398,28 @@ const DISPLAY_QUESTION_OVERRIDES = {
   'grade-4-question-046': 'What does “tr” above a note mean?',
 };
 
-const BANK = Object.fromEntries(
+// Source row IDs stay fixed when a question moves between grade groups.
+const termGradeOverrides = {
+  1: { 9: 2, 16: 2, 18: 3, 24: 2, 27: 2, 41: 2, 42: 2 },
+  2: { 4: 3, 5: 4, 7: 1, 11: 3, 14: 4, 17: 3, 25: 3, 26: 3, 27: 3 },
+  3: { 2: 5, 4: 2, 10: 4, 11: 4, 15: 5, 19: 4, 23: 4, 24: 4, 29: 4, 34: 2, 35: 1, 36: 1, 37: 1, 38: 1, 39: 1, 43: 4 },
+  4: { 6: 5, 12: 5, 15: 5, 17: 5, 18: 5, 34: 3, 43: 5, 44: 5, 45: 5 },
+  5: { 4: 4 },
+};
+
+const originalBank = Object.fromEntries(
   Object.entries(RAW_BANK).map(([grade, entries]) => [
     Number(grade),
     entries.map(([question, answer, image], index) => {
-      const imagePath = image || EXAMPLE_IMAGES[question.toLowerCase()] || null;
-      const bankAnswer = imagePath || VISUAL_QUESTION_PROMPTS[question.toLowerCase()] ? visualAnswerText(question, answer) : answer;
-      const displayQuestion = DISPLAY_QUESTION_OVERRIDES[`grade-${grade}-question-${String(index + 1).padStart(3, '0')}`] || VISUAL_QUESTION_PROMPTS[question.toLowerCase()] || (imagePath ? visualQuestionPrompt(question) : question);
+      const isAllaBreveTerm = Number(grade) === 4 && index === 22;
+      const imagePath = isAllaBreveTerm ? null : image || EXAMPLE_IMAGES[question.toLowerCase()] || null;
+      const bankAnswer = isAllaBreveTerm ? 'With a minim beat' : imagePath || VISUAL_QUESTION_PROMPTS[question.toLowerCase()] ? visualAnswerText(question, answer) : answer;
+      const displayQuestion = isAllaBreveTerm ? 'In Italian performance directions, what does “alla breve” mean?' : DISPLAY_QUESTION_OVERRIDES[`grade-${grade}-question-${String(index + 1).padStart(3, '0')}`] || VISUAL_QUESTION_PROMPTS[question.toLowerCase()] || (imagePath ? visualQuestionPrompt(question) : question);
       return {
         id: `grade-${grade}-question-${String(index + 1).padStart(3, '0')}`,
         questionId: `terms-grade-${grade}-question-${String(index + 1).padStart(3, '0')}`,
         skillId: LEGACY_SKILL_ID_OVERRIDES[`grade-${grade}-question-${String(index + 1).padStart(3, '0')}`] || `terms.${slugifyId(question)}`,
-        grade: Number(grade),
+        grade: termGradeOverrides[grade]?.[index + 1] || Number(grade),
         category: 'terms',
         topic: 'terms-and-signs',
         question,
@@ -423,6 +433,9 @@ const BANK = Object.fromEntries(
     })
   ])
 );
+
+const BANK = Object.fromEntries(Object.keys(RAW_BANK).map((grade) => [grade, []]));
+Object.values(originalBank).flat().forEach((entry) => BANK[entry.grade].push(entry));
 
 // The study-bank page reads this same normalized data, keeping it in sync with the test.
 if (typeof window !== 'undefined') window.ABRSM_QUESTION_BANK = BANK;

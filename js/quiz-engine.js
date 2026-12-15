@@ -1,5 +1,6 @@
 // The app keeps the syllabus data separate from question generation so that
 // later Grade 4/5 content can be added without changing existing generators.
+import { musicInContextSets } from './music-in-context.js';
 import { BANK, buildExplanation, ensureQuestionMetadata, isTermDistractor, stableQuestionSnapshot } from './question-bank.js';
 import {
   INTERVAL_DIATONIC_STEPS,
@@ -37,7 +38,7 @@ const CURRICULUM = Object.freeze({
     enharmonic: 4,
     scaleDegree: 4,
     chromaticScale: 4,
-    melodyKeyIdentification: 3,
+    melodyKeyIdentification: 1,
     functionalTriad: 4,
     tenorClef: 5,
     instrumentTransposition: 5,
@@ -49,11 +50,12 @@ const CURRICULUM = Object.freeze({
   }),
   categoryMinimumGrades: Object.freeze({
     terms: 1,
-    intervals: 3,
+    intervals: 1,
     pitches: 1,
     'tonic-triads': 1,
     'time-signatures': 1,
     'key-signatures': 1,
+    'music-in-context': 1,
   }),
 });
 const TIME_SIGNATURES = [
@@ -226,7 +228,7 @@ function intervalRootCandidates() {
   return [...rootGrades].map(([note, grade]) => ({ note, grade }));
 }
 
-function makeIntervalQuestion(root, interval, rootGrade = CURRICULUM.questionFormGrades.namedInterval) {
+function makeIntervalQuestion(root, interval, grade, context = null) {
   const correct = spellIntervalAbove(root, interval);
   if (!correct) return null;
   const distractors = [...new Set([...sameLetterDistractors(correct), adjacentLetterDistractor(correct)])]
@@ -245,42 +247,97 @@ function makeIntervalQuestion(root, interval, rootGrade = CURRICULUM.questionFor
     id: `interval-${root}-${interval.id}`,
     category: 'intervals',
     questionForm: 'named-interval',
-    grade: Math.max(interval.grade, rootGrade),
-    question: `What is the ${interval.name} above the following note?`,
+    grade,
+    question: context
+      ? `In ${context.key}, what note forms a ${interval.name} above the note shown?`
+      : `What is the ${interval.name} above the following note?`,
     answer: displayedCorrect,
     correct: displayedCorrect,
     options: displayedOptions,
     optionExplanations,
     explanation: `A ${interval.name.toLowerCase()} is ${interval.semitones} semitone${interval.semitones === 1 ? '' : 's'}. Count ${interval.semitones} semitone${interval.semitones === 1 ? '' : 's'} up from ${formatPitchName(root)}; the letter name is ${interval.number === 1 ? 'unchanged' : `${interval.steps} diatonic step${interval.steps === 1 ? '' : 's'}`}, so the correctly spelled answer is ${displayedCorrect}.`,
     image: null,
-    notation: makeIntervalNotation(root),
+    notation: context ? makeIntervalNotation(root, context) : makeIntervalNotation(root),
     interval,
     userAnswer: null,
   };
 }
 
-function intervalRecognitionCandidates() {
-  return intervalRootCandidates().flatMap(({ note: root, grade }) => window.ABRSM_INTERVALS
-    .map((interval) => ({ root, grade, interval, upper: spellIntervalAbove(root, interval) }))
-    .filter((candidate) => candidate.upper !== null));
+function intervalStaff(root, upper, steps, grade) {
+  const clefs = grade >= 5 ? ['treble', 'bass', 'alto', 'tenor'] : grade === 4 ? ['treble', 'bass', 'alto'] : ['treble', 'bass'];
+  const bottomPositions = { treble: 30, bass: 18, alto: 24, tenor: 22 }; // E4, G2, F3, D3
+  const limit = grade === 1 ? 2 : grade === 2 ? 4 : grade === 3 ? 6 : 8;
+  const letter = NOTE_LETTERS.indexOf(root[0]);
+  const choices = clefs.flatMap((clef) => [2, 3, 4, 5].flatMap((octave) => {
+    const lower = octave * 7 + letter - bottomPositions[clef];
+    return lower >= -limit && lower + steps <= 8 + limit ? [{ clef, octave }] : [];
+  }));
+  const { clef, octave } = randomFrom(choices);
+  const upperOctave = octave + Math.floor((letter + steps) / 7);
+  return { clef, octave, lowerNote: noteToAbc(root, octave), upperNote: noteToAbc(upper, upperOctave) };
 }
 
-function makeIntervalRecognitionQuestion() {
-  const { root, grade: rootGrade, interval, upper } = randomFrom(intervalRecognitionCandidates());
-  const clef = randomFrom(['treble', 'bass']);
-  const octave = randomFrom(SAFE_ROOT_OCTAVES[clef][root[0]]);
-  const upperOctave = octave + Math.floor((NOTE_LETTERS.indexOf(root[0]) + INTERVAL_DIATONIC_STEPS[interval.id]) / NOTE_LETTERS.length);
-  const presentation = randomFrom(['harmonic', 'melodic']);
-  const lowerNote = noteToAbc(root, octave);
-  const upperNote = noteToAbc(upper, upperOctave);
+const intervalOrdinal = (number) => ({ 1: 'unison', 2: '2nd', 3: '3rd' }[number] || `${number}th`);
+
+function syllabusIntervalCandidates() {
+  const intervals = window.ABRSM_INTERVALS;
+  return SCALE_TEMPLATES.flatMap(({ major, minor }) => [
+    { scale: major, form: 'major', minimum: 1 },
+    { scale: minor, form: 'harmonic minor', minimum: 2 },
+    { scale: minor, form: 'melodic minor', minimum: 3 },
+    { scale: minor, form: 'natural minor', minimum: 3 },
+  ].flatMap(({ scale: [name, , notes], form, minimum }) => {
+    const key = form === 'major' ? name : name.replace('minor', form === 'natural minor' ? 'melodic minor (descending form)' : form);
+    const scaleGrade = Math.max(minimum, CURRICULUM.keyGrades[name]);
+    const pitches = notes.slice(0, 7).map((note, index) => (
+      (form === 'harmonic minor' && index === 6) || (form === 'melodic minor' && index >= 5)
+        ? raiseMinorScaleNote(note) : note
+    ));
+    return pitches.flatMap((root, index) => Array.from({ length: 7 }, (_, offset) => {
+      const steps = offset + 1;
+      const upper = pitches[(index + steps) % 7];
+      const interval = intervals.find((entry) => entry.steps === steps && spellIntervalAbove(root, entry) === upper);
+      if (!interval || interval.grade > 4) return null;
+      const grade = Math.max(scaleGrade, interval.grade, index === 0 ? 3 : 4, root.length > 2 || upper.length > 2 ? 4 : 1);
+      return { root, upper, interval, grade, key, numberGrade: index === 0 && ['major', 'harmonic minor'].includes(form) ? scaleGrade : null };
+    }).filter(Boolean));
+  }));
+}
+
+function makeNumberIntervalQuestion({ root, upper, interval, numberGrade, key }) {
+  const { clef, lowerNote, upperNote } = intervalStaff(root, upper, interval.steps, numberGrade);
+  const answer = intervalOrdinal(interval.number);
+  const wrong = shuffle([2, 3, 4, 5, 6, 7, 8].filter((number) => number !== interval.number)).slice(0, 3);
+  return {
+    category: 'intervals',
+    grade: numberGrade,
+    interval,
+    questionForm: 'interval-number',
+    answerType: 'interval-identification',
+    question: `In ${key}, what is the interval number between these notes?`,
+    answer,
+    correct: answer,
+    options: shuffle([answer, ...wrong.map(intervalOrdinal)]),
+    optionExplanations: Object.fromEntries(wrong.map((number) => [intervalOrdinal(number),
+      `You counted ${number} letter positions. Count both ${formatPitchName(root)} and ${formatPitchName(upper)}, including all letters between them. The interval number is ${answer}.`])),
+    explanation: `Start at ${formatPitchName(root)} and count every letter up to ${formatPitchName(upper)}, including both notes. There are ${interval.number} letter positions, so this is a ${answer}.`,
+    notation: { abc: `X:1\nM:none\nL:1/4\nK:C\nV:1 clef=${clef}\n${lowerNote}4 ${upperNote}4`, alt: `Two successive notes in ${clef} clef` },
+  };
+}
+
+function makeIntervalRecognitionQuestion({ root, interval, upper, grade: questionGrade, key }) {
+  const { clef, lowerNote, upperNote } = intervalStaff(root, upper, interval.steps, questionGrade);
+  const presentation = interval.number === 1 ? 'melodic' : randomFrom(['harmonic', 'melodic']);
   const notation = presentation === 'harmonic'
     ? `[${lowerNote}${upperNote}]4`
     : `${lowerNote}4 ${upperNote}4`;
-  const questionGrade = Math.max(CURRICULUM.questionFormGrades.intervalRecognition, interval.grade, rootGrade);
   const nearby = shuffle(window.ABRSM_INTERVALS.filter((option) => (
-    option.id !== interval.id && Math.abs(option.semitones - interval.semitones) <= 2
+    option.id !== interval.id && !['P1', 'aug1', 'dim2'].includes(option.id)
       && option.grade <= questionGrade
-  ))).sort((left, right) => Number(right.number === interval.number) - Number(left.number === interval.number));
+  ))).sort((left, right) => (
+    Number(right.number === interval.number) - Number(left.number === interval.number)
+    || Math.abs(left.semitones - interval.semitones) - Math.abs(right.semitones - interval.semitones)
+  ));
   const correct = interval.name;
   const options = [correct, ...nearby.slice(0, 3).map((candidate) => candidate.name)];
   const optionExplanations = Object.fromEntries(options.filter((option) => option !== correct).map((option) => {
@@ -297,7 +354,7 @@ function makeIntervalRecognitionQuestion() {
     questionForm: 'interval-identification',
     grade: questionGrade,
     answerType: 'interval-identification',
-    question: 'Name this interval.',
+    question: key ? `Name this interval in ${key}.` : 'Name this interval.',
     answer: correct,
     correct,
     options: shuffle(options),
@@ -314,7 +371,7 @@ function makeIntervalRecognitionQuestion() {
 }
 
 function makeCompoundIntervalRecognitionQuestion() {
-  const simpleIntervals = window.ABRSM_INTERVALS.filter((interval) => interval.number >= 2);
+  const simpleIntervals = window.ABRSM_INTERVALS.filter((interval) => interval.number >= 2 && interval.id !== 'dim2');
   const candidate = randomFrom(intervalRootCandidates().flatMap(({ note, grade }) => simpleIntervals
     .map((interval) => ({ root: note, rootGrade: grade, interval, upper: spellIntervalAbove(note, interval) }))
     .filter((entry) => entry.upper !== null)));
@@ -325,17 +382,17 @@ function makeCompoundIntervalRecognitionQuestion() {
   const upperOctave = octave + Math.floor((rootIndex + INTERVAL_DIATONIC_STEPS[interval.id]) / NOTE_LETTERS.length) + 1;
   const number = INTERVAL_DIATONIC_STEPS[interval.id] + 8;
   const ordinal = (value) => `${value}${value % 100 >= 11 && value % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[value % 10] || 'th')}`;
-  const compoundName = interval.name.replace(/\d+(?:st|nd|rd|th)$/, ordinal(number));
+  const compoundName = interval.name.replace(/(?:\d+(?:st|nd|rd|th)|Octave)$/i, ordinal(number));
   const presentation = randomFrom(['harmonic', 'melodic']);
   const lowerNote = noteToAbc(root, octave);
   const upperNote = noteToAbc(upper, upperOctave);
   const notation = presentation === 'harmonic' ? `[${lowerNote}${upperNote}]4` : `${lowerNote}4 ${upperNote}4`;
   const labels = [...new Set(simpleIntervals.map((candidate) => {
     const candidateNumber = candidate.steps + 8;
-    return candidate.name.replace(/\d+(?:st|nd|rd|th)$/, ordinal(candidateNumber));
+    return candidate.name.replace(/(?:\d+(?:st|nd|rd|th)|Octave)$/i, ordinal(candidateNumber));
   }))];
   const optionExplanations = Object.fromEntries(labels.filter((label) => label !== compoundName).map((label) => {
-    const candidate = simpleIntervals.find((entry) => entry.name.replace(/\d+(?:st|nd|rd|th)$/, ordinal(entry.steps + 8)) === label);
+    const candidate = simpleIntervals.find((entry) => entry.name.replace(/(?:\d+(?:st|nd|rd|th)|Octave)$/i, ordinal(entry.steps + 8)) === label);
     const difference = candidate.number !== interval.number
       ? `It spans a ${ordinal(candidate.steps + 8)} rather than the shown ${ordinal(number)}.`
       : `It has ${candidate.semitones + 12} semitones rather than the shown ${interval.semitones + 12}.`;
@@ -392,7 +449,13 @@ function scaleIdentificationExplanation(scale, direction, relativeOption, parall
         ? 'Raise the 6th and 7th notes when ascending; melodic minor descends in its natural form.'
         : 'This descending melodic minor uses the natural-minor form; the 6th and 7th are not raised.'
       : 'Check for the major scale semitones between degrees 3–4 and 7–8.';
-  return `Check the steps in order: ${scaleStepPattern(scale.type, direction)}. ${alteration} This identifies ${scale.answer}. Its relative key is ${relativeOption} (same key signature); its parallel key is ${parallelOption} (same tonic). A common mix-up is confusing relative keys, which share a signature, with parallel keys, which share a tonic.`;
+  const pattern = scaleStepPattern(scale.type, direction).split(', ');
+  if (direction === 'descending' && scale.type !== 'melodic-minor') pattern.reverse();
+  const clues = [
+    relativeOption && `Its relative key, ${relativeOption}, shares its key signature.`,
+    parallelOption && `Its parallel key, ${parallelOption}, shares its tonic.`,
+  ].filter(Boolean);
+  return [`Check the steps in order: ${pattern.join(', ')}. ${alteration} This identifies ${scale.answer}.`, ...clues].join(' ');
 }
 
 function makePitchQuestion() {
@@ -598,12 +661,10 @@ function explainFunctionalTriad({ keyName, degree, functionName, triadNotes }) {
   return `The ${functionName} is built on scale degree ${degree} of ${keyName}, starting on ${root}. Take every other scale note to build the triad: ${root}, ${third}, ${fifth}. Write any required accidentals on the notes.`;
 }
 
-function makeTonicTriadQuestion(degree = 1) {
-  const template = randomFrom(SCALE_TEMPLATES);
-  const [keyName, key, scaleNotes] = randomFrom([template.major, template.minor]);
+function makeTonicTriadQuestion(degree, template, scale, mode, clef) {
+  const [keyName, key, scaleNotes] = scale;
   const signature = KEY_SIGNATURES.find(({ key: signatureKey }) => signatureKey === keyName);
   const functionNames = { 1: 'tonic', 2: 'supertonic', 4: 'subdominant', 5: 'dominant' };
-  const mode = degree === 1 ? randomFrom(['key-signature', 'written-accidentals']) : 'written-accidentals';
   const harmonicNotes = keyName.endsWith('minor')
     ? scaleNotes.map((note, index) => (index === 6 ? raiseScaleNote(note) : note))
     : scaleNotes;
@@ -627,14 +688,14 @@ function makeTonicTriadQuestion(degree = 1) {
     answerType: 'tonic-triad',
     triadMode: mode,
     triadFunction: functionNames[degree],
-    question: `Build the ${functionNames[degree]} triad of ${keyName} on the treble-clef staff. ${mode === 'key-signature' ? 'Use the key signature.' : 'Use written accidentals — no key signature.'}`,
+    question: `Build the ${functionNames[degree]} triad of ${keyName} in root position on the ${clef}-clef staff. ${mode === 'key-signature' ? 'Use the key signature.' : 'Use written accidentals — no key signature.'}`,
     answer: correct,
     correct,
     options: [],
     explanation,
     image: null,
     notation: null,
-    triad: { keyName, key, triadNotes, signature, clef: 'treble' },
+    triad: { keyName, key, triadNotes, signature, clef },
     userAnswer: null,
   };
 }
@@ -954,7 +1015,7 @@ function makeTimeSignatureQuestion() {
   const notation = makeTimeSignatureNotation(signature);
   const compound = signature.top > 3 && signature.top % 3 === 0;
   const options = [signature.label];
-  shuffle(TIME_SIGNATURES).forEach(({ label }) => {
+  shuffle(TIME_SIGNATURES.filter(({ grade }) => grade <= notation.grade)).forEach(({ label }) => {
     const conflictsWithAnOption = options.some((option) => CONFUSING_TIME_SIGNATURES.get(option) === label);
     if (options.length < 4 && !options.includes(label) && !conflictsWithAnOption) options.push(label);
   });
@@ -1181,13 +1242,13 @@ function makeRhythmGroupingQuestion(maximumGrade) {
 
 function makeIrregularDivisionQuestion() {
   const example = randomFrom([
-    { name: 'Quintuplet', abc: 'X:1\nM:4/4\nL:1/8\nK:C\nV:1 clef=treble\n(5CDEFG', explanation: 'A quintuplet divides a simple time value into five equal notes instead of its usual division.' },
-    { name: 'Septuplet', abc: 'X:1\nM:4/4\nL:1/8\nK:C\nV:1 clef=treble\n(7CDEFGAB', explanation: 'A septuplet divides a simple time value into seven equal notes instead of its usual division.' },
+    { name: 'Quintuplet', abc: 'X:1\nM:4/4\nL:1/8\nK:C\nV:1 clef=treble\n(5:4:5CDEFG', explanation: 'Five quintuplet notes are played in the time of four ordinary notes of the same value.' },
+    { name: 'Sextuplet', abc: 'X:1\nM:4/4\nL:1/8\nK:C\nV:1 clef=treble\n(6:4:6CDEFGA', explanation: 'Six sextuplet notes are played in the time of four ordinary notes of the same value.' },
   ]);
-  const options = shuffle([example.name, ...['Duplet', 'Triplet', 'Quintuplet', 'Septuplet'].filter((name) => name !== example.name).slice(0, 3)]);
-  const divisionCount = example.name === 'Quintuplet' ? 5 : 7;
+  const options = shuffle([example.name, ...['Duplet', 'Triplet', 'Quintuplet', 'Sextuplet'].filter((name) => name !== example.name).slice(0, 3)]);
+  const divisionCount = example.name === 'Quintuplet' ? 5 : 6;
   const optionExplanations = Object.fromEntries(options.filter((option) => option !== example.name).map((option) => {
-    const chosenCount = { Duplet: 2, Triplet: 3, Quintuplet: 5, Septuplet: 7 }[option];
+    const chosenCount = { Duplet: 2, Triplet: 3, Quintuplet: 5, Sextuplet: 6 }[option];
     return [option, `${option} divides the time into ${chosenCount} equal notes; the bracket shows ${divisionCount}, so this is a ${example.name.toLowerCase()}.`];
   }));
   return {
@@ -1375,10 +1436,10 @@ function makeScaleQuestion({
   const parallelOption = isMajor
     ? `${majorName.replace(/ major$/, '')} ${randomFrom(['harmonic minor', 'melodic minor'])}`
     : `${minorTonic} major`;
-  const randomOption = randomFrom(SCALE_QUESTIONS
-    .map(({ answer }) => answer)
-    .filter((answer) => ![scale.answer, relativeOption, parallelOption].includes(answer)));
-  const options = shuffle([scale.answer, relativeOption, parallelOption, randomOption]);
+  const eligibleOptions = SCALE_QUESTIONS.filter(({ grade, answer }) => grade <= scaleGrade && answer !== scale.answer).map(({ answer }) => answer);
+  const relatedOptions = [relativeOption, parallelOption].filter((option) => eligibleOptions.includes(option));
+  const options = shuffle([scale.answer, ...relatedOptions,
+    ...shuffle(eligibleOptions.filter((option) => !relatedOptions.includes(option))).slice(0, 3 - relatedOptions.length)]);
   const optionExplanations = Object.fromEntries(options.filter((option) => option !== scale.answer).map((option) => {
     if (option === relativeOption) return [option, `${option} is the relative key: it shares the key signature but has a different tonic. Identify this passage from its tonic and half-step pattern; it is ${scale.answer}.`];
     if (option === parallelOption) return [option, `${option} is the parallel key: it shares the tonic but has a different mode and key signature. Check the raised degrees shown; this passage is ${scale.answer}.`];
@@ -1395,7 +1456,9 @@ function makeScaleQuestion({
     correct: scale.answer,
     options,
     optionExplanations,
-    explanation: scaleIdentificationExplanation(scale, direction, relativeOption, parallelOption),
+    explanation: scaleIdentificationExplanation(scale, direction,
+      relatedOptions.includes(relativeOption) ? relativeOption : null,
+      relatedOptions.includes(parallelOption) ? parallelOption : null),
     image: null,
     notation: makeScaleNotation(scale, direction, clef, useKeySignature),
     userAnswer: null,
@@ -1410,8 +1473,8 @@ function makeMelodyKeyQuestion() {
   const tonic = (isMajor ? majorNotes : naturalMinorNotes)[0];
   const targetKey = isMajor ? majorName : minorName;
   const relativeKey = isMajor ? minorName : majorName;
-  const parallelKey = `${tonic} ${isMajor ? 'minor' : 'major'}`;
-  const availableKeys = KEY_SIGNATURES.map(({ key }) => key);
+  const parallelKey = `${formatPitchName(tonic)} ${isMajor ? 'minor' : 'major'}`;
+  const availableKeys = KEY_SIGNATURES.filter(({ grade }) => grade <= CURRICULUM.keyGrades[targetKey]).map(({ key }) => key);
   const scaleNotes = isMajor
     ? majorNotes
     : naturalMinorNotes.map((note, index) => (index === 6 ? raiseMinorScaleNote(note) : note));
@@ -1653,22 +1716,56 @@ function runtimeQuestionPool(makeQuestion, count) {
   return Array.from({ length: Math.max(80, count * 16) }, makeQuestion);
 }
 
+function createMusicInContextTest(questionCount, maximumGrade) {
+  const sets = musicInContextSets().filter((set) => set[0].grade <= maximumGrade);
+  const focus = shuffle(sets.filter((set) => set[0].grade === maximumGrade));
+  const review = shuffle(sets.filter((set) => set[0].grade < maximumGrade));
+  const ordered = focus.flatMap((set, index) => [set, ...(review[index] ? [review[index]] : [])])
+    .concat(review.slice(focus.length));
+  return ordered.flat().slice(0, questionCount).map((question) => ensureQuestionMetadata({
+    ...question,
+    options: shuffle(question.options),
+  }));
+}
+
 function createTermsTest(questionCount, maximumGrade) {
   const candidates = Object.keys(BANK).map(Number).flatMap((grade) => BANK[grade].map((entry) => makeQuestion(grade, entry)));
   return selectQuestionsByGrade(candidates, questionCount, maximumGrade);
 }
 
 function createIntervalsTest(questionCount, maximumGrade) {
-  const namedQuestions = intervalRootCandidates().flatMap(({ note, grade }) =>
-    window.ABRSM_INTERVALS.map((interval) => makeIntervalQuestion(note, interval, grade))
-  ).filter(Boolean);
-  const candidates = [
-    ...namedQuestions,
-    ...runtimeQuestionPool(makeIntervalRecognitionQuestion, questionCount),
-    ...runtimeQuestionPool(makeCompoundIntervalRecognitionQuestion, questionCount),
-  ];
+  const syllabus = syllabusIntervalCandidates();
+  const numberCandidates = syllabus.filter(({ numberGrade }) => numberGrade && numberGrade <= maximumGrade);
+  const eligible = syllabus.filter(({ grade }) => grade <= maximumGrade);
+  const candidates = numberCandidates.flatMap((candidate) => [
+    makeNumberIntervalQuestion(candidate),
+    makeNumberIntervalQuestion(candidate),
+  ]);
+  if (maximumGrade >= 3) {
+    candidates.push(...eligible.flatMap((candidate) => [
+      makeIntervalRecognitionQuestion(candidate),
+      makeIntervalQuestion(candidate.root, candidate.interval, candidate.grade, {
+        ...intervalStaff(candidate.root, candidate.upper, candidate.interval.steps, candidate.grade),
+        key: candidate.key,
+      }),
+    ]));
+  }
+  if (maximumGrade >= 5) {
+    const freeIntervals = intervalRootCandidates().flatMap(({ note: root }) => window.ABRSM_INTERVALS
+      .filter((interval) => interval.grade === 5 && !['aug1', 'dim2'].includes(interval.id))
+      .map((interval) => ({ root, interval, upper: spellIntervalAbove(root, interval), grade: 5 }))
+      .filter(({ upper }) => upper));
+    candidates.push(
+      ...runtimeQuestionPool(() => makeIntervalRecognitionQuestion(randomFrom(freeIntervals)), questionCount),
+      ...runtimeQuestionPool(() => {
+        const { root, interval } = randomFrom(freeIntervals);
+        return makeIntervalQuestion(root, interval, 5);
+      }, questionCount),
+      ...runtimeQuestionPool(makeCompoundIntervalRecognitionQuestion, questionCount),
+    );
+  }
   return selectQuestionsByGrade(candidates, questionCount, maximumGrade, (question) => (
-    `${question.questionForm === 'compound-interval-identification' ? 'compound-' : ''}${question.interval.id}`
+    `${question.questionForm === 'compound-interval-identification' ? 'compound-' : ''}${question.questionForm === 'interval-number' ? question.interval.number : question.interval.id}`
   ));
 }
 
@@ -1679,16 +1776,19 @@ function createPitchesTest(questionCount, maximumGrade) {
 }
 
 function createTonicTriadsTest(questionCount, maximumGrade) {
-  const makers = [
-    () => makeTonicTriadQuestion(),
-    () => makeTonicTriadQuestion(randomFrom([4, 5])),
-    () => makeTonicTriadQuestion(2),
-    makeChordFunctionLabelingQuestion,
-    makeTriadInversionQuestion,
-    makeCadenceQuestion,
-    makeCadenceChordChoiceQuestion,
-  ];
-  return selectQuestionsByGrade(runtimeQuestionPool(() => randomFrom(makers)(), questionCount), questionCount, maximumGrade);
+  const builders = SCALE_TEMPLATES.flatMap((template) => [template.major, template.minor].flatMap((scale) => {
+    if (CURRICULUM.keyGrades[scale[0]] > maximumGrade) return [];
+    const degrees = maximumGrade >= 5 ? [1, 2, 4, 5] : maximumGrade === 4 ? [1, 4, 5] : [1];
+    return degrees.flatMap((degree) => ['treble', 'bass'].flatMap((clef) => {
+      const modes = degree === 1 ? ['key-signature', 'written-accidentals'] : ['written-accidentals'];
+      return modes.map((mode) => makeTonicTriadQuestion(degree, template, scale, mode, clef));
+    }));
+  }));
+  const advanced = maximumGrade === 5
+    ? [makeChordFunctionLabelingQuestion, makeTriadInversionQuestion, makeCadenceQuestion, makeCadenceChordChoiceQuestion]
+      .flatMap((maker) => runtimeQuestionPool(maker, questionCount))
+    : [];
+  return selectQuestionsByGrade([...builders, ...advanced], questionCount, maximumGrade);
 }
 
 function createTimeSignaturesTest(questionCount, maximumGrade) {
@@ -1702,6 +1802,28 @@ function createKeySignaturesTest(questionCount, maximumGrade) {
   const makers = [makeKeySignatureQuestion, makeScaleQuestion, makeMelodyKeyQuestion, makeScaleDegreeQuestion, makeChromaticScaleQuestion];
   const candidates = makers.flatMap((maker) => runtimeQuestionPool(maker, questionCount));
   return selectBalancedQuestionsByGrade(candidates, questionCount, maximumGrade);
+}
+
+function serializeTriadSelection(signature, selections, useWrittenAccidentals) {
+  const pitch = ({ letter, octave, accidental }) => octave * 12 + NATURAL_PITCH_CLASSES[letter]
+    + (useWrittenAccidentals ? accidentalSemitones(letter + (accidental || '')) : 0);
+  const notes = [...selections].sort((a, b) => pitch(a) - pitch(b))
+    .map(({ letter, accidental }) => letter + (useWrittenAccidentals ? accidental || '' : ''));
+  return JSON.stringify({ signature, notes });
+}
+
+function isCorrectTriadAnswer(selected, correct) {
+  if (!selected || !correct) return false;
+  try {
+    const played = JSON.parse(selected);
+    const expected = JSON.parse(correct);
+    return played.signature === expected.signature
+      && played.notes.length === expected.notes.length
+      && played.notes[0] === expected.notes[0]
+      && expected.notes.every((note) => played.notes.includes(note));
+  } catch {
+    return false;
+  }
 }
 
 function formatTonicTriadAnswer(answer) {
@@ -1730,6 +1852,7 @@ export {
   makeScaleQuestion,
   createIntervalsTest,
   createKeySignaturesTest,
+  createMusicInContextTest,
   createPitchesTest,
   createTermsTest,
   createTimeSignaturesTest,
@@ -1739,5 +1862,7 @@ export {
   formatPitchName,
   formatRestAnswers,
   formatTonicTriadAnswer,
+  isCorrectTriadAnswer,
+  serializeTriadSelection,
   keySignatureValue,
 };

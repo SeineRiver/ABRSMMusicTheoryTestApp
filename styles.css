@@ -42,7 +42,7 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 .progress-row { display: flex; justify-content: space-between; gap: 16px; color: var(--muted); font-size: 0.88rem; font-weight: 700; margin-bottom: 10px; }
 .category-selector { margin: -2px 0 16px; }
 .category-selector-label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 0.85rem; font-weight: 700; }
-.category-buttons { display: flex; gap: 8px; }
+.category-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .category-button { flex: 1; border: 1px solid var(--line); border-radius: 11px; background: #fff; color: var(--muted); padding: 11px 12px; font: inherit; font-size: 0.86rem; font-weight: 800; cursor: pointer; transition: border-color 160ms ease, background 160ms ease, color 160ms ease; }
 .category-button:hover, .category-button:focus-visible { border-color: var(--blue); color: var(--blue-dark); outline: none; }
 .category-button.active { border-color: var(--blue); background: var(--blue-pale); color: var(--blue-dark); }

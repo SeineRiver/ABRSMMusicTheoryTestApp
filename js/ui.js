@@ -1,11 +1,11 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.1';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.1';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.1';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.2';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.2';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.2';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.1';
-import { APP_VERSION } from './config.js?v=2.8.1';
+} from './question-review.js?v=2.8.2';
+import { APP_VERSION } from './config.js?v=2.8.2';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -13,6 +13,7 @@ import {
   REST_DURATIONS,
   createIntervalsTest,
   createKeySignaturesTest,
+  createMusicInContextTest,
   createPitchesTest,
   createTermsTest,
   createTimeSignaturesTest,
@@ -20,7 +21,9 @@ import {
   formatKeySignatureAnswer,
   formatPitchName,
   keySignatureValue,
-} from './quiz-engine.js?v=2.8.1';
+  isCorrectTriadAnswer,
+  serializeTriadSelection,
+} from './quiz-engine.js?v=2.8.2';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -38,7 +41,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.1';
+} from './history.js?v=2.8.2';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -48,6 +51,16 @@ import {
   restIconMarkup,
   timeSignatureMarkMarkup,
 } from './notation.js';
+
+const categoryGenerators = {
+  terms: createTermsTest,
+  intervals: createIntervalsTest,
+  pitches: createPitchesTest,
+  'tonic-triads': createTonicTriadsTest,
+  'time-signatures': createTimeSignaturesTest,
+  'key-signatures': createKeySignaturesTest,
+  'music-in-context': createMusicInContextTest,
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -216,17 +229,8 @@ function createTest(questionCount = state.questionCount, category = state.catego
   state.practiceTargetMisconceptionId = null;
   state.questionCount = questionCount;
   setActiveCategory(category);
-  state.test = state.category === 'intervals'
-    ? createIntervalsTest(questionCount, state.grade)
-    : state.category === 'pitches'
-      ? createPitchesTest(questionCount, state.grade)
-      : state.category === 'tonic-triads'
-        ? createTonicTriadsTest(questionCount, state.grade)
-        : state.category === 'time-signatures'
-          ? createTimeSignaturesTest(questionCount, state.grade)
-          : state.category === 'key-signatures'
-            ? createKeySignaturesTest(questionCount, state.grade)
-            : createTermsTest(questionCount, state.grade);
+  const generate = categoryGenerators[category] || createTermsTest;
+  state.test = generate(questionCount, state.grade);
   startPracticeSession(questionCount);
   state.current = 0;
   state.score = 0;
@@ -1127,19 +1131,11 @@ function createAdaptivePractice() {
     .filter((skill) => skill.score < 0.999 && skill.recentWrongCount > 0)
     .slice(0, 8);
   if (!rankedSkills.length) return;
-  const generators = {
-    terms: createTermsTest,
-    intervals: createIntervalsTest,
-    pitches: createPitchesTest,
-    'tonic-triads': createTonicTriadsTest,
-    'time-signatures': createTimeSignaturesTest,
-    'key-signatures': createKeySignaturesTest,
-  };
   const categories = new Set(rankedSkills.map((skill) => skill.category));
   const generationGrade = Math.max(state.grade, ...rankedSkills.map((skill) => skill.grade || 1));
   const generationCount = Math.max(80, state.questionCount * 16);
   const freshQuestions = [...categories].flatMap((category) => {
-    const generator = generators[category];
+    const generator = categoryGenerators[category];
     return generator ? generator(generationCount, generationGrade) : [];
   });
   const attemptedQuestionIds = new Set(practiceHistory.attempts.flatMap((attempt) => [attempt.questionId, practiceQuestionIdentity(attempt)]));
@@ -1183,15 +1179,7 @@ function createMisconceptionPractice(category, questionForm, misconceptionId) {
     candidate.category === category && candidate.questionForm === questionForm && candidate.id === misconceptionId
   ));
   if (!pattern) return false;
-  const generators = {
-    terms: createTermsTest,
-    intervals: createIntervalsTest,
-    pitches: createPitchesTest,
-    'tonic-triads': createTonicTriadsTest,
-    'time-signatures': createTimeSignaturesTest,
-    'key-signatures': createKeySignaturesTest,
-  };
-  const generator = generators[pattern.category];
+  const generator = categoryGenerators[pattern.category];
   if (!generator) return false;
   const rankedSkills = rankSkillPerformance(practiceHistory);
   const relatedSkills = rankedSkills.filter((skill) => pattern.skillIds.includes(skill.skillId));
@@ -1277,8 +1265,8 @@ function renderTonicTriadAnswers(item) {
   const instructions = document.createElement('p');
   instructions.className = 'triad-builder-instructions';
   instructions.textContent = item.triadMode === 'key-signature'
-    ? 'Choose sharps or flats, then click positions in the left zone in the correct order. Use the right zone to enter the root, third, and fifth.'
-    : 'Click a staff line, space, or position on either of the two ledger lines above or below to add a note. Enter the root, third, and fifth in order. Click a note to select it, then choose an accidental.';
+    ? 'Choose sharps or flats, then click positions in the left zone in the correct order. Use the right zone to enter the three chord notes with the root lowest.'
+    : 'Click a staff line, space, or position on either of the two ledger lines above or below to add a note. Place the root below the other two notes. Click a note to select it, then choose an accidental.';
   const noteTools = document.createElement('div');
   noteTools.className = 'triad-note-tools';
   const pitchEntry = document.createElement('div');
@@ -1316,7 +1304,7 @@ function renderTonicTriadAnswers(item) {
   noteChips.className = 'triad-note-chips';
   const noteChipsLabel = document.createElement('strong');
   noteChipsLabel.className = 'triad-note-chips-label';
-  noteChipsLabel.textContent = 'Entered notes · root, third, fifth in order';
+  noteChipsLabel.textContent = 'Entered notes';
   const noteStatus = document.createElement('p');
   noteStatus.className = 'triad-note-status';
   noteStatus.id = 'triad-note-status';
@@ -1423,12 +1411,11 @@ function renderTonicTriadAnswers(item) {
         accidentals.appendChild(button);
       });
     }
-    const selectedNotes = selections.map((selection) => `${selection.letter}${item.triadMode === 'written-accidentals' ? selection.accidental || '' : ''}`);
     const signature = item.triadMode === 'key-signature'
       ? signatureAccidental === 'none' ? 'none' : signatureAccidental ? keySignatureValue(signatureAccidental, selectedSignatureNotes) : null
       : 'none';
     state.selected = signatureReady() && selections.length >= 3
-      ? JSON.stringify({ signature, notes: selectedNotes })
+      ? serializeTriadSelection(signature, selections, item.triadMode === 'written-accidentals')
       : null;
     $('next-button').disabled = !state.selected;
     $('next-button').textContent = state.selected
@@ -1784,7 +1771,9 @@ function submitAnswer(timedOut = false) {
   const item = state.test[state.current];
   item.userAnswer = state.selected;
   state.locked = true;
-  const correct = state.selected === item.correct;
+  const correct = item.answerType === 'tonic-triad'
+    ? isCorrectTriadAnswer(state.selected, item.correct)
+    : state.selected === item.correct;
   if (correct) state.score += 1;
   recordPracticeAttempt(item, correct, timedOut);
   if (state.practiceMode) {

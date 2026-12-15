@@ -36,10 +36,10 @@ function createAbcScore(clef, notes) {
   return `X:1\nL:1/4\nK:C\nV:1 clef=${clef}\n${notes}4|`;
 }
 
-function makeIntervalNotation(root) {
-  const clef = randomFrom(['treble', 'bass']);
+function makeIntervalNotation(root, position = {}) {
+  const clef = position.clef || randomFrom(['treble', 'bass']);
   const clefName = clef === 'treble' ? 'treble (G)' : 'bass (F)';
-  const octave = randomFrom(SAFE_ROOT_OCTAVES[clef][root[0]]);
+  const octave = position.octave ?? randomFrom(SAFE_ROOT_OCTAVES[clef][root[0]]);
   return {
     abc: createAbcScore(clef, noteToAbc(root, octave)),
     alt: `Starting note ${root} on a ${clefName} clef staff`,
@@ -52,7 +52,7 @@ function makeIntervalNotation(root) {
 function makeIntervalOptionNotation(item, option) {
   const rootIndex = NOTE_LETTERS.indexOf(item.notation.root[0]);
   const optionIndex = NOTE_LETTERS.indexOf(option[0]);
-  const steps = option === item.correct
+  const steps = option === item.correct || (item.interval.steps === 7 && optionIndex === rootIndex)
     ? INTERVAL_DIATONIC_STEPS[item.interval.id]
     : (optionIndex - rootIndex + NOTE_LETTERS.length) % NOTE_LETTERS.length;
   const upperOctave = item.notation.octave + Math.floor((rootIndex + steps) / NOTE_LETTERS.length);

@@ -1,12 +1,13 @@
 import { barlineFeedback } from './barline-feedback.js';
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.10';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.10';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.10';
+import { rhythmEvents, rhythmAccents, createRhythmPlayer } from './rhythm-playback.js';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.11';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.11';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.11';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.10';
-import { APP_VERSION } from './config.js?v=2.8.10';
+} from './question-review.js?v=2.8.11';
+import { APP_VERSION } from './config.js?v=2.8.11';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -24,7 +25,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.10';
+} from './quiz-engine.js?v=2.8.11';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -42,7 +43,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.10';
+} from './history.js?v=2.8.11';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -64,6 +65,10 @@ const categoryGenerators = {
 };
 
 const $ = (id) => document.getElementById(id);
+const rhythmPlayer = createRhythmPlayer();
+let clearRhythmPlayback = () => {};
+let updateRhythmPlayback = () => {};
+let stopRhythmPlayback = () => {};
 
 function setAuthMessage(message, type = '') {
   const element = $('auth-message');
@@ -152,6 +157,7 @@ function visibleScreen() {
 }
 
 function showScreen(name) {
+  if (name !== 'test') clearRhythmPlayback();
   SCREEN_NAMES.forEach((screen) => $(`${screen}-screen`)?.classList.toggle('hidden', screen !== name));
   $('settings-button')?.setAttribute('aria-expanded', String(name === 'settings'));
 }
@@ -244,6 +250,7 @@ function createTest(questionCount = state.questionCount, category = state.catego
 }
 
 function renderQuestion() {
+  clearRhythmPlayback();
   stopQuestionTimer();
   const item = state.test[state.current];
   state.questionStartedAt = Date.now();
@@ -315,6 +322,9 @@ function renderQuestion() {
   }
 
   const answers = $('answers');
+  if (['barline-placement', 'rhythm-grouping'].includes(item.questionForm) && item.notation) {
+    installRhythmPlayback(item);
+  }
   answers.querySelectorAll('.answer-notation').forEach((element) => element.__notationObserver?.disconnect());
   answers.innerHTML = '';
   answers.classList.remove('correct', 'incorrect');
@@ -1517,6 +1527,7 @@ function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) 
   const buttons = new Map();
   const syncScore = () => {
     if (!score) return;
+    updateRhythmPlayback();
     $('question-notation').querySelectorAll('text').forEach((marker) => {
       const match = /^▿(\d+)$/.exec(marker.textContent);
       if (match) marker.classList.toggle('barline-marked', selected.has(Number(match[1])));
@@ -1603,6 +1614,119 @@ function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) 
   }
   builder.appendChild(controls);
   $('answers').appendChild(builder);
+}
+
+function installRhythmPlayback(item) {
+  const score = $('question-notation');
+  const wrap = $('question-notation-wrap');
+  const controls = document.createElement('div');
+  controls.className = 'rhythm-playback-controls';
+  controls.setAttribute('aria-label', 'Rhythm playback');
+  const status = document.createElement('span');
+  status.className = 'rhythm-playback-status';
+  status.setAttribute('role', 'status');
+  let activeButton = null;
+  const clearHighlight = () => score.querySelectorAll('.rhythm-playing')
+    .forEach((note) => note.classList.remove('rhythm-playing'));
+  const stop = () => {
+    rhythmPlayer.stop();
+    clearHighlight();
+    if (activeButton) {
+      activeButton.textContent = activeButton.dataset.label;
+      activeButton.setAttribute('aria-pressed', 'false');
+    }
+    activeButton = null;
+  };
+  stopRhythmPlayback = stop;
+  const addButton = (parent, label, getGaps, useWrittenAccents = false) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'key-mode-button';
+    button.dataset.label = label;
+    button.textContent = label;
+    button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', async () => {
+      if (activeButton === button) { stop(); status.textContent = ''; return; }
+      stop();
+      try {
+        const events = rhythmAccents(rhythmEvents(item.notation.abc, window.ABCJS.parseOnly), getGaps(), useWrittenAccents);
+        activeButton = button;
+        button.textContent = '■ Stop';
+        button.setAttribute('aria-pressed', 'true');
+        status.textContent = 'Playing rhythm';
+        await rhythmPlayer.play(events, (index) => {
+          clearHighlight();
+          score.querySelectorAll('.abcjs-note, .abcjs-rest')[index]?.classList.add('rhythm-playing');
+        }, () => { stop(); status.textContent = 'Playback finished'; });
+      } catch {
+        stop();
+        status.textContent = 'Audio playback is unavailable in this browser.';
+      }
+    });
+    parent.appendChild(button);
+    return button;
+  };
+  addButton(controls, '▶ Play rhythm', () => [], true);
+  let mine;
+  if (item.answerType === 'barline-placement') {
+    mine = addButton(controls, '▶ Play my answer', () => {
+      try { return JSON.parse(state.selected || '[]'); } catch { return []; }
+    });
+    mine.disabled = true;
+  } else if (item.questionForm === 'rhythm-grouping') {
+    const label = document.createElement('label');
+    label.textContent = 'Preview grouping ';
+    const select = document.createElement('select');
+    select.className = 'rhythm-grouping-preview';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Choose…';
+    select.appendChild(placeholder);
+    item.options.forEach((option) => {
+      const choice = document.createElement('option');
+      choice.value = option;
+      choice.textContent = option;
+      select.appendChild(choice);
+    });
+    label.appendChild(select);
+    controls.appendChild(label);
+    mine = addButton(controls, '▶ Play my answer', () => {
+      let count = 0;
+      return (select.value.match(/\d+/g) || []).map(Number).slice(0, -1)
+        .map((size) => (count += size));
+    });
+    mine.disabled = true;
+    select.addEventListener('change', () => { stop(); mine.disabled = !select.value; });
+  }
+  controls.appendChild(status);
+  wrap.after(controls);
+  clearRhythmPlayback = () => {
+    stop();
+    controls.remove();
+    document.querySelector('.rhythm-correct-playback')?.remove();
+    clearRhythmPlayback = () => {};
+    updateRhythmPlayback = () => {};
+    stopRhythmPlayback = () => {};
+  };
+  updateRhythmPlayback = () => {
+    if (mine && item.answerType === 'barline-placement') {
+      try { mine.disabled = JSON.parse(state.selected || '[]').length !== 2; }
+      catch { mine.disabled = true; }
+    }
+  };
+  controls.__addCorrect = () => {
+    const correctControls = document.createElement('div');
+    correctControls.className = 'rhythm-playback-controls rhythm-correct-playback';
+    addButton(correctControls, '▶ Play correct answer', () => {
+      if (item.answerType === 'barline-placement') {
+        try { return JSON.parse(item.correct); } catch { return []; }
+      }
+      const sizes = (String(item.correct).match(/\d+/g) || []).map(Number);
+      let count = 0;
+      return sizes.slice(0, -1).map((size) => (count += size));
+    });
+    $('practice-explanation').appendChild(correctControls);
+  };
 }
 
 function showBarlineCorrection(item, answer) {
@@ -1868,6 +1992,7 @@ function showPracticeExplanation(item, correct, timedOut) {
   wrongFeedback.classList.toggle('hidden', correct || inlineFeedbackShown);
   $('practice-wrong-feedback-text').textContent = correct || inlineFeedbackShown ? '' : buildWrongAnswerExplanation(item, null);
   $('practice-explanation-text').textContent = item.explanation || '';
+  document.querySelector('.rhythm-playback-controls')?.__addCorrect?.();
   if (item.answerType === 'barline-placement') {
     const legend = document.createElement('p');
     legend.className = 'barline-legend';
@@ -1909,6 +2034,7 @@ function advanceQuestion() {
 
 function submitAnswer(timedOut = false) {
   if (state.locked) return;
+  stopRhythmPlayback();
   stopQuestionTimer();
   const item = state.test[state.current];
   item.userAnswer = state.selected;

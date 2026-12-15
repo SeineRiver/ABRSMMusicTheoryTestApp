@@ -411,9 +411,13 @@ h1 { margin-bottom: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 0.98; l
 
 .barline-gap { fill: var(--blue-dark); font-weight: 700; }
 .barline-gap.barline-marked { opacity: 0; }
-.barline-gap-hit { fill: transparent; cursor: pointer; }
+.barline-gap-hit { fill: transparent; stroke: none; cursor: pointer; }
 .placed-barline { display: none; stroke: var(--blue-dark); stroke-width: 1.6; pointer-events: none; }
 .placed-barline.visible { display: initial; }
+.placed-barline.barline-correct { stroke: var(--green, #18765c); stroke-width: 2.5; }
+.placed-barline.barline-missed { stroke: var(--green, #18765c); stroke-width: 2.5; stroke-dasharray: 3 2; }
+.placed-barline.barline-wrong { stroke: #b42318; stroke-width: 2.5; }
+.barline-gap-hit:hover { fill: rgb(36 87 166 / 12%); }
 .barline-solution { margin: 12px 0; }
 
 .review-notation .notation-main-note { fill: var(--blue, #2457a6); }

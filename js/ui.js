@@ -1,11 +1,12 @@
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.9';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.9';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.9';
+import { barlineFeedback } from './barline-feedback.js';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.10';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.10';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.10';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.9';
-import { APP_VERSION } from './config.js?v=2.8.9';
+} from './question-review.js?v=2.8.10';
+import { APP_VERSION } from './config.js?v=2.8.10';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -23,7 +24,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.9';
+} from './quiz-engine.js?v=2.8.10';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -41,7 +42,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.9';
+} from './history.js?v=2.8.10';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -272,6 +273,7 @@ function renderQuestion() {
   const previousSolution = $('practice-explanation').querySelector('.barline-solution');
   previousSolution?.__notationObserver?.disconnect();
   previousSolution?.remove();
+  $('practice-explanation').querySelector('.barline-legend')?.remove();
   $('practice-result-title').textContent = '';
   $('practice-result-title').className = '';
   $('practice-correct-answer').textContent = '';
@@ -1571,6 +1573,16 @@ function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) 
           line.setAttribute('class', 'placed-barline');
           line.dataset.gap = number;
           svg.appendChild(line);
+          const target = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          const space = following.x - (previous.x + previous.width);
+          const targetWidth = Math.max(8, Math.min(24, space));
+          target.setAttribute('x', x - targetWidth / 2);
+          target.setAttribute('y', Math.min(...ys) - 3);
+          target.setAttribute('width', targetWidth);
+          target.setAttribute('height', Math.max(...ys) - Math.min(...ys) + 6);
+          target.setAttribute('class', 'barline-gap-hit');
+          target.addEventListener('click', () => buttons.get(number)?.click());
+          svg.appendChild(target);
         }
         // Give the small annotation a larger pointer target while retaining native buttons below.
         const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -1583,11 +1595,25 @@ function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) 
         marker.after(hit);
       });
       syncScore();
+      if (state.locked && state.test[state.current]?.answerType === 'barline-placement') {
+        showBarlineCorrection(state.test[state.current], state.selected);
+      }
     };
     renderNotation($('question-notation'), { ...score, onRendered: attachGapTargets }, 520);
   }
   builder.appendChild(controls);
   $('answers').appendChild(builder);
+}
+
+function showBarlineCorrection(item, answer) {
+  const feedbackFor = barlineFeedback(answer, item.correct);
+  $('question-notation').querySelectorAll('.placed-barline').forEach((line) => {
+    const feedback = feedbackFor(Number(line.dataset.gap));
+    line.classList.toggle('visible', feedback.visible);
+    line.classList.toggle('barline-correct', feedback.correct);
+    line.classList.toggle('barline-missed', feedback.missed);
+    line.classList.toggle('barline-wrong', feedback.wrong);
+  });
 }
 
 function renderChordFunctionAnswers() {
@@ -1842,6 +1868,12 @@ function showPracticeExplanation(item, correct, timedOut) {
   wrongFeedback.classList.toggle('hidden', correct || inlineFeedbackShown);
   $('practice-wrong-feedback-text').textContent = correct || inlineFeedbackShown ? '' : buildWrongAnswerExplanation(item, null);
   $('practice-explanation-text').textContent = item.explanation || '';
+  if (item.answerType === 'barline-placement') {
+    const legend = document.createElement('p');
+    legend.className = 'barline-legend';
+    legend.textContent = 'Green = correct placement. Dashed green = missing barline. Red = misplaced barline.';
+    $('practice-explanation-text').parentElement.after(legend);
+  }
   if (item.solutionNotation) {
     const solution = document.createElement('div');
     solution.className = 'review-notation barline-solution';
@@ -1886,6 +1918,7 @@ function submitAnswer(timedOut = false) {
     : state.selected === item.correct;
   if (correct) state.score += 1;
   recordPracticeAttempt(item, correct, timedOut);
+  if (item.answerType === 'barline-placement') showBarlineCorrection(item, state.selected);
   if (state.practiceMode) {
     showPracticeExplanation(item, correct, timedOut);
     return;

@@ -1,3 +1,4 @@
+import { performanceListeningSets } from './performance-listening.js';
 import { additionalContextSets } from './context-extracts.js';
 import { listeningContextSets } from './listening-context.js';
 import { orchestraContextSets } from './orchestra-context.js';
@@ -97,7 +98,7 @@ function scalePitches(tonic, octave) {
 }
 
 function musicInContextSets() {
-  return [...listeningContextSets(), ...orchestraContextSets(), ...additionalContextSets(), ...extracts.flatMap((extract) => extract.keys.flatMap((key) => extract.clefs.map((clef) => {
+  return [...performanceListeningSets(), ...listeningContextSets(), ...orchestraContextSets(), ...additionalContextSets(), ...extracts.flatMap((extract) => extract.keys.flatMap((key) => extract.clefs.map((clef) => {
     const tonic = extract.minor ? { C: 'A', G: 'E', F: 'D' }[key] : key;
     const octave = clef === 'treble' ? (tonic === 'A' ? 3 : 4) : 3;
     const pitches = scalePitches(tonic, octave);

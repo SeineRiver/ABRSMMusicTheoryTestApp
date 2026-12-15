@@ -1,3 +1,4 @@
+import { appendPerformanceControls } from './performance-playback.js';
 import { appendListeningControls } from './listening-playback.js';
 import { buildExplanation, ensureQuestionMetadata } from './question-bank.js';
 import { formatChordFunctionAnswer, formatKeySignatureAnswer, formatPitchName, formatRestAnswers, formatTonicTriadAnswer } from './quiz-engine.js';
@@ -293,6 +294,7 @@ function historyLabelForItem(item) {
 }
 
 function appendHistoryVisual(card, item) {
+  if (item.listeningEvents?.length && !item.notation) appendPerformanceControls(card, item);
   if (item.audioClips?.length) appendListeningControls(card, item.audioClips);
   if (item.timeSignaturePrompt) {
     const notation = document.createElement('div');
@@ -305,6 +307,7 @@ function appendHistoryVisual(card, item) {
     notation.setAttribute('role', 'img');
     card.appendChild(notation);
     renderNotation(notation, item.notation, 320);
+    if (item.listeningEvents?.length) appendPerformanceControls(card, item, item.followScore ? notation : null);
   } else if (item.image) {
     const image = document.createElement('img');
     image.className = 'review-image';

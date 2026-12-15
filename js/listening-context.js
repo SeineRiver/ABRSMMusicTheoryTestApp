@@ -1,5 +1,6 @@
 // University of Iowa Electronic Music Studios, Musical Instrument Samples.
 // Recordings are freely available for unrestricted project use. See assets/listening/SOURCES.md.
+const extraClips = ['violin-pizz', 'cello-pizz', 'cello-arco', 'trumpet-muted-demo', 'cello-tremolo-demo'];
 const instruments = {
   flute: ['Flute', 'Woodwind'], oboe: ['Oboe', 'Woodwind'], clarinet: ['Clarinet', 'Woodwind'],
   bassoon: ['Bassoon', 'Woodwind'], violin: ['Violin', 'Strings'], viola: ['Viola', 'Strings'],
@@ -99,7 +100,7 @@ function listeningContextSets() {
 }
 
 function listeningClipPath(id) {
-  return Object.hasOwn(instruments, id) ? `assets/listening/${id}.wav` : null;
+  return (Object.hasOwn(instruments, id) || extraClips.includes(id)) ? `assets/listening/${id}.wav` : null;
 }
 
 export { listeningContextSets, listeningClipPath };

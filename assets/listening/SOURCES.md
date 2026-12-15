@@ -24,3 +24,18 @@ The original source filenames are relative to https://theremin.music.uiowa.edu/ 
 | Trumpet | sound files/MIS/Brass/Bbtrumpet/Trumpet.vib.mf.C4B4.aiff |
 | Trombone | sound files/MIS/Brass/tenortrombone/TenorTrombone.mf.C4B4.aiff |
 | Tuba | sound files/MIS/Brass/tuba/Tuba.mf.C3C4.aiff |
+
+Technique comparisons use additional Iowa recordings, processed as above.
+
+| Clip | Original file |
+| --- | --- |
+| Violin pizzicato | sound files/MIS/Strings/violin/Violin.pizz.mf.sulD.D4Ab4.aiff |
+| Cello pizzicato | sound files/MIS/Strings/cello/Cello.pizz.mf.sulC.C4D4.aiff |
+| Cello arco | sound files/MIS/Strings/cello/Cello.arco.mf.sulC.C4Gb4.aiff |
+
+Original melodic and rhythm examples are synthesised on demand in the browser.
+
+The muted-trumpet and bowed-tremolo demonstrations are electronic adaptations
+of the trumpet and cello-arco clips. The trumpet clip is filtered to illustrate
+a muted colour. The cello clip is amplitude-modulated at 12 Hz to illustrate
+rapid repeated bow strokes. Questions identify these as approximations in feedback.

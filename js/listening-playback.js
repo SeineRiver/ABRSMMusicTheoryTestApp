@@ -1,3 +1,4 @@
+import { stopPerformancePlayback } from './performance-playback.js';
 import { listeningCache } from './listening-cache.js';
 import { listeningClipPath } from './listening-context.js';
 
@@ -39,6 +40,7 @@ function appendListeningControls(parent, clips) {
     buttons.push(button);
     button.addEventListener('click', async () => {
       const wasPlaying = button.getAttribute('aria-pressed') === 'true';
+      stopPerformancePlayback();
       stopListeningPlayback();
       if (wasPlaying) return;
       const current = generation;

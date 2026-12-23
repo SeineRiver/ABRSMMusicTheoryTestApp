@@ -18,7 +18,8 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; background: radial-gradient(circle at top right, #e8f3fb 0, transparent 35rem), var(--background); color: var(--ink); }
 .app-shell { width: min(760px, calc(100% - 32px)); margin: 0 auto; padding: 0 0 24px; min-height: 100vh; display: flex; flex-direction: column; }
-.site-header { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px 16px; margin: 0 0 18px; padding: 10px 0 8px; background: rgb(245 248 251 / 96%); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.site-header { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px 16px; margin: 0 0 18px; padding: 10px 0 8px; background: rgb(245 248 251 / 96%); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: transform 200ms ease; }
+.site-header.header-hidden { transform: translateY(calc(-100% - 1px)); pointer-events: none; }
 .site-header::after { position: absolute; right: 0; bottom: 0; left: 0; height: 1px; background: rgb(217 226 236 / 85%); content: ""; }
 .header-brand { display: inline-flex; min-width: 0; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; }
 .brand-icon { display: block; flex: 0 0 auto; width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 3px 8px #172b4d20; }
@@ -387,6 +388,7 @@ body.quiz-view .site-header .category-selector { display: block; }
   .header-actions { grid-column: 1; justify-content: flex-end; }
   h1 { font-size: 1.16rem; }
 }
+@media (prefers-reduced-motion: reduce) { .site-header { transition: none; } }
 @media (max-width: 520px) { .practice-category-row { gap: 8px; padding: 9px 10px; } .practice-category-row h3 { font-size: 0.86rem; } .practice-category-count { font-size: 0.7rem; } .practice-category-action { padding: 6px 8px; font-size: 0.74rem; } }
 @media (max-width: 520px) { .app-shell { width: min(100% - 22px, 760px); } .site-header { margin-bottom: 14px; } .test-options { align-items: stretch; flex-direction: column; } .test-options label { justify-content: space-between; } .question-card { border-radius: 18px; padding: 22px 18px; } .answer-option { padding: 14px; } .pitch-answer-option, .time-signature-answer-option { padding: 6px 4px; } .answers.scale-identification-answers { grid-template-columns: 1fr; } .irregular-division-answer-option { padding: 10px 12px; } }
 @media (max-width: 520px) { .chord-function-builder { gap: 11px; padding: 12px; } .chord-function-slots { gap: 6px; } .chord-function-slot { gap: 6px; padding: 8px 5px; } .chord-function-slot > span { font-size: 0.68rem; } .chord-function-select { min-height: 40px; padding: 6px 4px; font-size: 0.78rem; } }

@@ -2206,6 +2206,49 @@ function initializeQuizApp() {
       userMenuButton?.focus();
     }
   });
+  const header = document.querySelector('.site-header');
+  const scrollPositions = new WeakMap();
+  scrollPositions.set(document, Math.max(0, window.scrollY));
+  let previousScrollDirection = 0;
+  let scrollDirectionDistance = 0;
+  let scrollFrame = 0;
+  let pendingScrollTarget = document;
+  const setHeaderHidden = (hidden) => header?.classList.toggle('header-hidden', hidden);
+  const handleHeaderScroll = (event) => {
+    const rawTarget = event.target;
+    const target = rawTarget instanceof Element && rawTarget !== document.documentElement && rawTarget !== document.body
+      ? rawTarget
+      : document;
+    pendingScrollTarget = target;
+    if (scrollFrame) return;
+    scrollFrame = window.requestAnimationFrame(() => {
+      scrollFrame = 0;
+      const scrollTop = pendingScrollTarget === document
+        ? window.scrollY
+        : pendingScrollTarget instanceof HTMLElement
+          ? pendingScrollTarget.scrollTop
+          : 0;
+      const currentY = Math.max(0, scrollTop);
+      const previousY = scrollPositions.get(pendingScrollTarget) ?? 0;
+      const delta = currentY - previousY;
+      scrollPositions.set(pendingScrollTarget, currentY);
+      const menuIsOpen = userMenu && !userMenu.classList.contains('hidden');
+      if (currentY <= 72 || menuIsOpen) {
+        previousScrollDirection = 0;
+        scrollDirectionDistance = 0;
+        setHeaderHidden(false);
+        return;
+      }
+      if (!delta) return;
+      const direction = delta > 0 ? 1 : -1;
+      scrollDirectionDistance = direction === previousScrollDirection
+        ? scrollDirectionDistance + Math.abs(delta)
+        : Math.abs(delta);
+      previousScrollDirection = direction;
+      if (scrollDirectionDistance >= 10) setHeaderHidden(direction > 0);
+    });
+  };
+  document.addEventListener('scroll', handleHeaderScroll, { capture: true, passive: true });
 
   $('settings-button')?.addEventListener('click', () => {
     if ($('settings-screen')?.classList.contains('hidden')) openSettings();

@@ -44,7 +44,7 @@ h1 { margin-bottom: 0; font-size: clamp(1.85rem, 4.3vw, 2.65rem); line-height: 0
 .category-selector { display: none; grid-column: 1 / -1; min-width: 0; margin: 0; }
 body.quiz-view .site-header .category-selector { display: block; }
 .category-selector-label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 0.85rem; font-weight: 700; }
-.category-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 8px; }
+.category-buttons { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .category-button { min-width: 0; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--muted); padding: 7px 10px; font: inherit; font-size: 0.8rem; line-height: 1.2; font-weight: 800; cursor: pointer; transition: border-color 160ms ease, background 160ms ease, color 160ms ease; }
 .category-button:hover, .category-button:focus-visible { border-color: var(--blue); color: var(--blue-dark); outline: none; }
 .category-button.active { border-color: var(--blue); background: var(--blue-pale); color: var(--blue-dark); }

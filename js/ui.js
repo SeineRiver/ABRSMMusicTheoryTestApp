@@ -2,14 +2,14 @@ import { appendPerformanceControls, stopPerformancePlayback } from './performanc
 import { appendListeningControls, stopListeningPlayback } from './listening-playback.js';
 import { barlineFeedback } from './barline-feedback.js';
 import { rhythmEvents, rhythmAccents, createRhythmPlayer } from './rhythm-playback.js';
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.14';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.14';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.14';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.15';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.15';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.15';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.14';
-import { APP_VERSION } from './config.js?v=2.8.14';
+} from './question-review.js?v=2.8.15';
+import { APP_VERSION } from './config.js?v=2.8.15';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -27,7 +27,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.14';
+} from './quiz-engine.js?v=2.8.15';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -45,7 +45,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.14';
+} from './history.js?v=2.8.15';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -163,6 +163,7 @@ function showScreen(name) {
   stopListeningPlayback();
   if (name !== 'test') clearRhythmPlayback();
   SCREEN_NAMES.forEach((screen) => $(`${screen}-screen`)?.classList.toggle('hidden', screen !== name));
+  document.body.classList.toggle('quiz-view', name === 'test');
   $('settings-button')?.setAttribute('aria-expanded', String(name === 'settings'));
 }
 

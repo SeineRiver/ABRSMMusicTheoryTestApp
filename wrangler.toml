@@ -21,7 +21,7 @@ migrations_dir = "worker/migrations"
 [env.production.vars]
 ENVIRONMENT = "production"
 # Set these before deploying. Google OAuth client IDs are public identifiers.
-ALLOWED_ORIGINS = "https://abrsm.huynq.me"
+ALLOWED_ORIGINS = "https://abrsm.huynq.me,https://abrsm.huy.ng"
 GOOGLE_CLIENT_ID = "332675007349-ea6ka9lc0ov040la1sohp2mkr98vipiu.apps.googleusercontent.com"
 
 [env.production.observability]
@@ -40,4 +40,8 @@ custom_domain = true
 
 [[env.production.routes]]
 pattern = "api.abrsm.huynq.me"
+custom_domain = true
+
+[[env.production.routes]]
+pattern = "abrsm.huy.ng"
 custom_domain = true

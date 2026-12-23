@@ -2185,6 +2185,28 @@ function initializeQuizApp() {
     renderHistorySaveStatus();
   });
 
+  const userMenu = $('user-menu');
+  const userMenuButton = $('user-menu-button');
+  const setUserMenuOpen = (open) => {
+    userMenu?.classList.toggle('hidden', !open);
+    userMenuButton?.setAttribute('aria-expanded', String(open));
+  };
+  userMenuButton?.addEventListener('click', () => {
+    setUserMenuOpen(userMenu?.classList.contains('hidden'));
+  });
+  userMenu?.addEventListener('click', (event) => {
+    if (event.target.closest('a, button')) setUserMenuOpen(false);
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!event.target.closest('.user-menu-wrap')) setUserMenuOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && userMenu && !userMenu.classList.contains('hidden')) {
+      setUserMenuOpen(false);
+      userMenuButton?.focus();
+    }
+  });
+
   $('settings-button')?.addEventListener('click', () => {
     if ($('settings-screen')?.classList.contains('hidden')) openSettings();
     else closeSettings();

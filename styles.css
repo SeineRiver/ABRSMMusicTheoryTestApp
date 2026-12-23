@@ -53,7 +53,7 @@ h1 span { color: var(--blue); font-style: italic; }
 .auth-message.error { color: var(--red); }
 .auth-message.success { color: var(--green); }
 .progress-row { display: flex; justify-content: space-between; gap: 16px; color: var(--muted); font-size: 0.88rem; font-weight: 700; margin-bottom: 10px; }
-.category-selector { display: none; grid-column: 1 / -1; min-width: 0; margin: 0; }
+.category-selector { display: none; grid-column: 1 / -1; min-width: 0; margin: 0; padding-top: 12px; border-top: 1px solid rgb(217 226 236 / 75%); }
 body.quiz-view .site-header .category-selector { display: block; }
 .category-selector-label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 0.85rem; font-weight: 700; }
 .category-buttons { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }

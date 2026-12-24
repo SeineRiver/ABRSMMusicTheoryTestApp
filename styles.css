@@ -49,6 +49,10 @@ body { margin: 0; min-width: 320px; background: radial-gradient(circle at top ri
 .header-actions { display: flex; align-items: center; gap: 7px; }
 .header-sync-status { display: inline-flex; min-height: 30px; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--muted); padding: 4px 9px; font-size: 0.66rem; font-weight: 800; white-space: nowrap; }
 .header-sync-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #98a2b3; }
+.menu-sync-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: #98a2b3; box-shadow: 0 0 0 2px var(--paper); }
+.user-menu-button.sync-is-synced .menu-sync-dot { background: var(--green); }
+.user-menu-button.sync-is-pending .menu-sync-dot { background: #d97706; }
+.user-menu-button.sync-is-attention .menu-sync-dot { background: var(--red); }
 .header-sync-status.is-synced { border-color: #a6e0cd; background: var(--green-pale); color: var(--green); }
 .header-sync-status.is-synced .header-sync-dot { background: var(--green); }
 .header-sync-status.is-pending, .header-sync-status.is-attention { border-color: #f2c078; background: #fff8e8; color: #8a4b08; }
@@ -67,6 +71,7 @@ body { margin: 0; min-width: 320px; background: radial-gradient(circle at top ri
 .user-menu-link:hover, .user-menu-link:focus-visible { background: var(--blue-pale); color: var(--blue-dark); outline: none; }
 .user-menu-link svg { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .user-menu-account { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 4px; padding: 10px 8px 4px; border-top: 1px solid var(--line); }
+.user-menu-account .header-sync-status { min-height: 26px; padding: 3px 8px; font-size: 0.68rem; }
 .settings-link { display: grid; flex: 0 0 auto; place-items: center; width: 44px; height: 44px; margin-top: 1px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--muted); cursor: pointer; transition: border-color 160ms ease, background 160ms ease, color 160ms ease, transform 160ms ease; }
 .settings-link svg { width: 20px; height: 20px; fill: currentColor; }
 .settings-link:hover, .settings-link:focus-visible { border-color: var(--blue); background: var(--blue-pale); color: var(--blue-dark); outline: none; transform: translateY(-1px); }
@@ -416,13 +421,14 @@ body.quiz-view .site-header .category-selector { display: block; }
   h1 { font-size: clamp(1.12rem, 5vw, 1.45rem); }
   .header-action-button { min-width: 44px; min-height: 44px; padding: 6px 8px; font-size: 0.68rem; }
   .header-action-button svg { width: 16px; height: 16px; }
-  .header-sync-status { min-height: 30px; padding: 4px 7px; font-size: 0.6rem; }
+  .user-menu-account .header-sync-status { min-height: 26px; padding: 3px 8px; font-size: 0.68rem; }
   .user-menu { top: calc(100% + 7px); }
   .skill-card-heading { display: block; }
   .skill-card-heading p { margin-top: 6px; text-align: left; }
 }
 @media (max-width: 440px) {
   .header-action-button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+  .user-menu-button .menu-sync-dot { position: static; width: 8px; height: 8px; overflow: visible; clip: auto; clip-path: none; }
 }
 @media (max-width: 380px) {
   .site-header { grid-template-columns: minmax(0, 1fr); }

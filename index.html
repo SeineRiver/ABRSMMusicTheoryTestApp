@@ -47,13 +47,11 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5M10.8 7.8v6m-3-3h6"/></svg>
             <span>Practice</span>
           </button>
-          <span id="header-sync-status" class="header-sync-status" role="status" aria-live="polite" aria-label="Local history only" title="History is saved on this device only">
-            <span class="header-sync-dot" aria-hidden="true"></span><span class="header-sync-label">Local</span>
-          </span>
           <div class="user-menu-wrap">
             <button id="user-menu-button" class="header-action-button user-menu-button" type="button" aria-expanded="false" aria-controls="user-menu" aria-label="User menu" title="User menu">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5.5 20v-1.2a6.5 6.5 0 0 1 13 0V20Z"/></svg>
               <span>Menu</span>
+              <span id="menu-sync-dot" class="menu-sync-dot" aria-hidden="true"></span>
             </button>
             <div id="user-menu" class="user-menu hidden" aria-label="User menu">
               <a class="user-menu-link" href="question-bank.html">
@@ -69,6 +67,9 @@
                 <span>Settings</span>
               </button>
               <div class="user-menu-account" id="auth-panel" aria-label="Account">
+                <span id="header-sync-status" class="header-sync-status" role="status" aria-live="polite" aria-label="Local history only" title="History is saved on this device only">
+                  <span class="header-sync-dot" aria-hidden="true"></span><span class="header-sync-label">Local</span>
+                </span>
                 <span id="auth-status" class="auth-status">Local history only</span>
                 <div id="google-signin" class="google-signin hidden"></div>
                 <button id="sign-out-button" class="secondary-button hidden" type="button">Sign out</button>

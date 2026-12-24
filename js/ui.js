@@ -99,6 +99,7 @@ function renderAuthState() {
 function renderHeaderSyncStatus() {
   const status = $('header-sync-status');
   if (!status) return;
+  const menuButton = $('user-menu-button');
   let label = 'Local';
   let detail = 'History is saved on this device only.';
   let tone = '';
@@ -130,6 +131,12 @@ function renderHeaderSyncStatus() {
   status.className = `header-sync-status${tone ? ` ${tone}` : ''}`;
   status.title = detail;
   status.setAttribute('aria-label', detail);
+  if (menuButton) {
+    menuButton.classList.remove('sync-is-synced', 'sync-is-pending', 'sync-is-attention');
+    if (tone) menuButton.classList.add(`sync-${tone}`);
+    menuButton.setAttribute('aria-label', `User menu. Sync status: ${label}.`);
+    menuButton.title = detail;
+  }
 }
 
 function applyTheme(theme) {

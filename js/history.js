@@ -552,7 +552,9 @@ async function initializeGoogleSignIn() {
   window.google.accounts.id.initialize({
     client_id: clientId,
     callback: (response) => { void handleGoogleCredential(response); },
-    auto_select: false,
+    // Request a fresh credential for a returning Google session after reload.
+    // The ID token itself is intentionally not persisted in browser storage.
+    auto_select: true,
     cancel_on_tap_outside: true,
     use_fedcm_for_prompt: true,
   });
@@ -560,6 +562,9 @@ async function initializeGoogleSignIn() {
   window.google.accounts.id.renderButton(signIn, { theme: 'outline', size: 'medium', text: 'signin_with', shape: 'rectangular' });
   authState.googleReady = true;
   authUi.renderAuthState();
+  // auto_select only takes effect when One Tap is requested. This lets Google
+  // restore the account after a reload and issue a new short-lived ID token.
+  window.google.accounts.id.prompt();
 }
 
 window.ABRSM_AUTH = {

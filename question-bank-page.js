@@ -1,8 +1,8 @@
 import { APP_VERSION } from './js/config.js';
 import { BANK } from './js/question-bank.js';
-import { practiceHistory } from './js/history.js?v=2.8.15';
-import { testStats, formatTestDate } from './js/practice-stats.js?v=2.8.15';
-import { appendHistoryAttempt, categoryLabel } from './js/question-review.js?v=2.8.15';
+import { practiceHistory } from './js/history.js?v=2.8.16';
+import { testStats, formatTestDate } from './js/practice-stats.js?v=2.8.16';
+import { appendHistoryAttempt, categoryLabel } from './js/question-review.js?v=2.8.16';
 
 const bankContainer = document.getElementById('question-bank');
 const sessionId = new URLSearchParams(window.location.search).get('session');
@@ -64,6 +64,9 @@ function renderBank() {
     heading.textContent = `Grade ${grade}`;
     const count = document.createElement('p');
     count.className = 'bank-count';
+    count.setAttribute('role', 'status');
+    count.setAttribute('aria-live', 'polite');
+    count.setAttribute('aria-atomic', 'true');
     count.textContent = `${questions.length} question${questions.length === 1 ? '' : 's'} in this bank`;
     panel.append(heading, count);
     const list = document.createElement('div');

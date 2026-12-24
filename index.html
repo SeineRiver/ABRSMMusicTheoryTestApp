@@ -10,14 +10,24 @@
     <link rel="apple-touch-icon" sizes="180x180" href="assets/brand/music-theory-quiz-icon-180.png" />
     <link rel="manifest" href="manifest.webmanifest" />
     <meta name="theme-color" content="#172b4d" />
-    <link rel="stylesheet" href="styles.css?v=2.8.15" />
+    <script>
+      try {
+        const savedTheme = JSON.parse(localStorage.getItem('abrsm-music-theory-quiz-preferences-v1') || '{}').theme;
+        const resolvedTheme = savedTheme === 'light' || savedTheme === 'dark'
+          ? savedTheme
+          : (window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = resolvedTheme;
+        if (resolvedTheme === 'dark') document.querySelector('meta[name="theme-color"]').content = '#0e1722';
+      } catch {}
+    </script>
+    <link rel="stylesheet" href="styles.css?v=2.8.16" />
     <script src="interval-matrix.js" defer></script>
     <script src="vendor/abcjs-basic-min.js?v=6.7.3" defer></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script>
       window.ABRSM_HISTORY_API_URL = 'https://api.abrsm.huynq.me/api/v1/history/sync';
     </script>
-    <script type="module" src="app.js?v=2.8.15"></script>
+    <script type="module" src="app.js?v=2.8.16"></script>
   </head>
   <body class="quiz-view">
     <main class="app-shell">
@@ -35,6 +45,9 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5M10.8 7.8v6m-3-3h6"/></svg>
             <span>Practice</span>
           </button>
+          <span id="header-sync-status" class="header-sync-status" role="status" aria-live="polite" aria-label="Local history only" title="History is saved on this device only">
+            <span class="header-sync-dot" aria-hidden="true"></span><span class="header-sync-label">Local</span>
+          </span>
           <div class="user-menu-wrap">
             <button id="user-menu-button" class="header-action-button user-menu-button" type="button" aria-expanded="false" aria-controls="user-menu" aria-label="User menu" title="User menu">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5.5 20v-1.2a6.5 6.5 0 0 1 13 0V20Z"/></svg>
@@ -82,7 +95,7 @@
         </div>
         <div class="settings-heading">
           <p class="eyebrow">QUIZ PREFERENCES</p>
-          <h2 id="settings-title">Settings</h2>
+          <h2 id="settings-title" tabindex="-1">Settings</h2>
           <p>These preferences apply to every question category.</p>
         </div>
         <div class="settings-card">
@@ -106,8 +119,15 @@
                 <option value="5">5</option>
               </select>
             </label>
+            <label for="appearance-theme">Appearance
+              <select id="appearance-theme" aria-label="Color theme">
+                <option value="system">Use device setting</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
             <label class="timer-toggle" for="timer-enabled"><input id="timer-enabled" type="checkbox" /> Timed mode</label>
-            <div class="timer-duration-setting">
+            <div id="timer-duration-setting" class="timer-duration-setting hidden">
               <label for="timer-duration">Time per question</label>
               <input id="timer-duration" type="range" min="15" max="60" step="1" value="20" aria-describedby="timer-duration-help" />
               <output id="timer-duration-value" for="timer-duration">20 seconds</output>
@@ -128,36 +148,36 @@
         </div>
       </section>
 
-      <section id="mistakes-screen" class="screen history-screen hidden" aria-labelledby="mistakes-title" aria-live="polite">
+      <section id="mistakes-screen" class="screen history-screen hidden" aria-labelledby="mistakes-title">
         <div class="history-toolbar">
           <button id="mistakes-back-button" class="back-button" type="button">← Back to quiz</button>
         </div>
         <div class="history-heading">
           <p class="eyebrow">PRACTICE HISTORY</p>
-          <h2 id="mistakes-title">Review mistakes</h2>
+          <h2 id="mistakes-title" tabindex="-1">Review mistakes</h2>
           <p>Revisit questions you missed, with your answer, the correct answer, and an explanation.</p>
         </div>
         <div id="mistakes-list" class="history-list"></div>
       </section>
 
-      <section id="needs-practice-screen" class="screen history-screen hidden" aria-labelledby="needs-practice-title" aria-live="polite">
+      <section id="needs-practice-screen" class="screen history-screen hidden" aria-labelledby="needs-practice-title">
         <div class="history-toolbar">
           <button id="needs-practice-back-button" class="back-button" type="button">← Back to quiz</button>
         </div>
         <div class="history-heading">
           <p class="eyebrow">PRACTICE HISTORY</p>
-          <h2 id="needs-practice-title">Needs practice</h2>
+          <h2 id="needs-practice-title" tabindex="-1">Needs practice</h2>
           <p>Get one clear next step based on your recent answers.</p>
         </div>
         <p id="needs-practice-status" class="stats-sync-status" role="status"></p>
         <div id="needs-practice-list" class="history-list"></div>
       </section>
 
-      <section id="stats-screen" class="screen history-screen hidden" aria-labelledby="stats-title" aria-live="polite">
+      <section id="stats-screen" class="screen history-screen hidden" aria-labelledby="stats-title">
         <div class="history-toolbar"><button id="stats-back-button" class="back-button" type="button">← Back to quiz</button></div>
         <div class="history-heading">
           <p class="eyebrow">TEST HISTORY</p>
-          <h2 id="stats-title">Stats</h2>
+          <h2 id="stats-title" tabindex="-1">Stats</h2>
           <p>Past tests, scores, and the questions to revisit.</p>
         </div>
         <p id="stats-sync-status" class="stats-sync-status" role="status"></p>
@@ -177,7 +197,9 @@
         <div id="stats-list" class="history-list"></div>
       </section>
 
-      <section id="test-screen" class="screen" aria-live="polite">
+      <section id="test-screen" class="screen">
+        <p id="question-announcement" class="screen-reader-only" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p id="answer-announcement" class="screen-reader-only" role="status" aria-live="polite" aria-atomic="true"></p>
         <p id="adaptive-session-banner" class="adaptive-session-banner hidden" role="status"></p>
         <div class="progress-row">
           <span id="progress-label">Question 1 of 15</span>
@@ -187,14 +209,15 @@
 
         <article class="question-card">
           <div class="question-meta"><span id="grade-badge" class="grade-badge">Grade 1</span><span class="question-meta-right"><span id="question-timer" class="question-timer hidden" aria-label="Time remaining">20s</span><span id="question-number">01</span></span></div>
-          <h2 id="question-text" aria-live="polite"></h2>
+          <h2 id="question-text" tabindex="-1"></h2>
           <div id="question-image-wrap" class="question-image-wrap hidden"><img id="question-image" alt="Musical notation for this question" /></div>
           <div id="question-notation-wrap" class="question-notation-wrap hidden"><div id="question-notation" role="img"></div></div>
           <div id="answers" class="answers" role="radiogroup" aria-label="Answer choices"></div>
           <p id="feedback" class="feedback" role="status"></p>
           <button id="next-button" class="primary-button" type="button" disabled>Choose an answer</button>
         </article>
-        <section id="practice-explanation" class="practice-explanation hidden" aria-live="polite" aria-labelledby="practice-result-title">
+        <section id="practice-explanation" class="practice-explanation hidden" aria-labelledby="practice-result-title">
+          <p id="practice-result-announcement" class="screen-reader-only" role="status" aria-live="polite" aria-atomic="true"></p>
           <h2 id="practice-result-title"></h2>
           <p class="practice-correct-answer"><strong>Correct answer:</strong> <span id="practice-correct-answer"></span></p>
           <p id="practice-wrong-feedback" class="practice-wrong-feedback hidden"><strong>Why that answer was wrong:</strong> <span id="practice-wrong-feedback-text"></span></p>
@@ -203,13 +226,14 @@
         </section>
       </section>
 
-      <section id="result-screen" class="screen hidden" aria-live="polite">
+      <section id="result-screen" class="screen hidden">
         <div class="result-hero">
           <p class="eyebrow">TEST COMPLETE</p>
-          <h2 id="result-title">Your results</h2>
+          <h2 id="result-title" tabindex="-1">Your results</h2>
+          <p id="result-announcement" class="screen-reader-only" role="status" aria-live="polite" aria-atomic="true"></p>
           <p id="result-summary" class="result-summary"></p>
         </div>
-        <section id="targeted-practice-summary" class="targeted-practice-summary hidden" aria-labelledby="targeted-practice-title" aria-live="polite">
+        <section id="targeted-practice-summary" class="targeted-practice-summary hidden" aria-labelledby="targeted-practice-title">
           <h3 id="targeted-practice-title"></h3>
           <p id="targeted-practice-progress-copy"></p>
           <div id="targeted-practice-progress" class="targeted-mastery-track" role="progressbar" aria-label="Consecutive correct answers toward mastery" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0">

@@ -10,7 +10,17 @@
     <link rel="apple-touch-icon" sizes="180x180" href="assets/brand/music-theory-quiz-icon-180.png" />
     <link rel="manifest" href="manifest.webmanifest" />
     <meta name="theme-color" content="#172b4d" />
-    <link rel="stylesheet" href="styles.css?v=2.2.3" />
+    <script>
+      try {
+        const savedTheme = JSON.parse(localStorage.getItem('abrsm-music-theory-quiz-preferences-v1') || '{}').theme;
+        const resolvedTheme = savedTheme === 'light' || savedTheme === 'dark'
+          ? savedTheme
+          : (window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = resolvedTheme;
+        if (resolvedTheme === 'dark') document.querySelector('meta[name="theme-color"]').content = '#0e1722';
+      } catch {}
+    </script>
+    <link rel="stylesheet" href="styles.css?v=2.8.16" />
     <script type="module">
       import { APP_VERSION } from './js/config.js';
       document.querySelectorAll('[data-app-version]').forEach((element) => {

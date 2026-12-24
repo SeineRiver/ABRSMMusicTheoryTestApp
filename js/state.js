@@ -9,6 +9,7 @@ export const state = {
   timerEnabled: false,
   timePerQuestion: 20,
   practiceMode: false,
+  theme: 'system',
   questionCount: 15,
   timerId: null,
   timerDeadline: null,

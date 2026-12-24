@@ -2,14 +2,14 @@ import { appendPerformanceControls, stopPerformancePlayback } from './performanc
 import { appendListeningControls, stopListeningPlayback } from './listening-playback.js';
 import { barlineFeedback } from './barline-feedback.js';
 import { rhythmEvents, rhythmAccents, createRhythmPlayer } from './rhythm-playback.js';
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.15';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.15';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.15';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.16';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.16';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.16';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.15';
-import { APP_VERSION } from './config.js?v=2.8.15';
+} from './question-review.js?v=2.8.16';
+import { APP_VERSION } from './config.js?v=2.8.16';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -27,7 +27,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.15';
+} from './quiz-engine.js?v=2.8.16';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -45,7 +45,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.15';
+} from './history.js?v=2.8.16';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -93,6 +93,53 @@ function renderAuthState() {
     signIn.classList.toggle('hidden', !authState.googleReady);
     signOut.classList.add('hidden');
   }
+  renderHeaderSyncStatus();
+}
+
+function renderHeaderSyncStatus() {
+  const status = $('header-sync-status');
+  if (!status) return;
+  let label = 'Local';
+  let detail = 'History is saved on this device only.';
+  let tone = '';
+  if (authState.storageIssue) {
+    label = 'Save issue';
+    detail = 'This browser could not save your history on this device.';
+    tone = 'is-attention';
+  } else if (authState.syncIssue === 'sign-in') {
+    label = 'Sign in';
+    detail = 'Sign in again to sync your history.';
+    tone = 'is-attention';
+  } else if (authState.syncIssue) {
+    label = 'Sync pending';
+    detail = 'History sync is pending and will retry when a connection is available.';
+    tone = 'is-pending';
+  } else if (authState.idToken && authState.lastSync) {
+    label = 'Synced';
+    detail = `History synced ${formatTestDate(authState.lastSync)}.`;
+    tone = 'is-synced';
+  } else if (authState.idToken) {
+    label = 'Sync on';
+    detail = 'Signed in. Account sync runs when connected.';
+    tone = 'is-synced';
+  } else if (window.ABRSM_HISTORY_API_URL) {
+    label = 'Local';
+    detail = 'History is saved on this device. Sign in to sync across devices.';
+  }
+  status.querySelector('.header-sync-label').textContent = label;
+  status.className = `header-sync-status${tone ? ` ${tone}` : ''}`;
+  status.title = detail;
+  status.setAttribute('aria-label', detail);
+}
+
+function applyTheme(theme) {
+  const selected = ['light', 'dark'].includes(theme) ? theme : 'system';
+  const resolved = selected === 'system'
+    ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : selected;
+  document.documentElement.dataset.theme = resolved;
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = resolved === 'dark' ? '#0e1722' : '#172b4d';
 }
 
 function renderHistorySaveStatus() {
@@ -108,6 +155,7 @@ function renderHistorySaveStatus() {
   }
   status.textContent = message;
   status.classList.toggle('hidden', !message);
+  renderHeaderSyncStatus();
 }
 
 function setActiveCategory(category) {
@@ -139,12 +187,16 @@ function syncSettingsControls() {
   const questionCount = $('test-length');
   const timer = $('timer-enabled');
   const timerDuration = $('timer-duration');
+  const timerDurationSetting = $('timer-duration-setting');
   const timerDurationValue = $('timer-duration-value');
   const practiceMode = $('practice-mode-toggle');
+  const appearance = $('appearance-theme');
   if (questionCount) questionCount.value = String(state.questionCount);
   if (timer) timer.checked = state.timerEnabled;
+  timerDurationSetting?.classList.toggle('hidden', !state.timerEnabled);
   if (timerDuration) timerDuration.value = String(state.timePerQuestion);
   if (timerDurationValue) timerDurationValue.textContent = `${state.timePerQuestion} seconds`;
+  if (appearance) appearance.value = ['system', 'light', 'dark'].includes(state.theme) ? state.theme : 'system';
   if (practiceMode) {
     practiceMode.setAttribute('aria-checked', String(state.practiceMode));
     practiceMode.classList.toggle('active', state.practiceMode);
@@ -153,6 +205,40 @@ function syncSettingsControls() {
 }
 
 const SCREEN_NAMES = ['test', 'result', 'settings', 'mistakes', 'needs-practice', 'stats'];
+const ROUTABLE_SCREENS = new Set(['test', 'settings', 'mistakes', 'needs-practice', 'stats']);
+
+function screenFromLocation() {
+  const requested = new URLSearchParams(window.location.search).get('view');
+  return ROUTABLE_SCREENS.has(requested) ? requested : 'test';
+}
+
+function writeScreenRoute(screen, { replace = false, depth = null } = {}) {
+  if (!ROUTABLE_SCREENS.has(screen)) return;
+  const url = new URL(window.location.href);
+  if (screen === 'test') url.searchParams.delete('view');
+  else url.searchParams.set('view', screen);
+  const previousDepth = Number(window.history.state?.musicQuizDepth) || 0;
+  const nextDepth = depth === null ? (replace ? previousDepth : previousDepth + 1) : depth;
+  const nextState = {
+    ...(window.history.state && typeof window.history.state === 'object' ? window.history.state : {}),
+    musicQuizView: screen,
+    musicQuizDepth: nextDepth,
+  };
+  window.history[replace ? 'replaceState' : 'pushState'](nextState, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+function returnToScreen(screen) {
+  const depth = Number(window.history.state?.musicQuizDepth) || 0;
+  if (window.history.state?.musicQuizView === visibleScreen() && depth > 0) {
+    window.history.back();
+    return;
+  }
+  writeScreenRoute(screen, { replace: true, depth: 0 });
+  showScreen(screen);
+  if (['mistakes', 'needs-practice', 'stats'].includes(screen)) renderActiveHistoryView();
+  if (screen === 'settings') syncSettingsControls();
+  if (screen === 'test' && !state.locked) startQuestionTimer(true);
+}
 
 function visibleScreen() {
   return SCREEN_NAMES.find((name) => $(`${name}-screen`)?.classList.contains('hidden') === false) || 'test';
@@ -165,15 +251,18 @@ function showScreen(name) {
   SCREEN_NAMES.forEach((screen) => $(`${screen}-screen`)?.classList.toggle('hidden', screen !== name));
   document.body.classList.toggle('quiz-view', name === 'test');
   $('settings-button')?.setAttribute('aria-expanded', String(name === 'settings'));
+  const heading = name === 'test' ? $('question-text') : $(`${name}-title`);
+  heading?.focus({ preventScroll: true });
 }
 
-function openSettings() {
+function openSettings({ pushRoute = true } = {}) {
   if (!$('settings-screen')) return;
   settingsReturnScreen = visibleScreen();
   settingsChanged = false;
   stopQuestionTimer(true);
   syncSettingsControls();
   showScreen('settings');
+  if (pushRoute) writeScreenRoute('settings');
 }
 
 function closeSettings() {
@@ -182,9 +271,7 @@ function closeSettings() {
     settingsChanged = false;
     return;
   }
-  showScreen(settingsReturnScreen);
-  renderActiveHistoryView();
-  if (settingsReturnScreen === 'test' && !state.locked) startQuestionTimer(true);
+  returnToScreen(settingsReturnScreen);
 }
 
 function stopQuestionTimer(preserveRemaining = false) {
@@ -254,6 +341,7 @@ function createTest(questionCount = state.questionCount, category = state.catego
   state.locked = false;
   syncSettingsControls();
   savePreferences();
+  writeScreenRoute('test', { replace: true });
   showScreen('test');
   renderQuestion();
 }
@@ -287,6 +375,8 @@ function renderQuestion() {
   $('grade-badge').textContent = item.grade ? `Grade ${item.grade} · ${label}` : label;
   $('question-number').textContent = String(position).padStart(2, '0');
   $('question-text').textContent = item.question;
+  $('question-announcement').textContent = `Question ${position} of ${state.test.length}. Grade ${item.grade || state.grade}, ${label}. ${item.question}`;
+  $('answer-announcement').textContent = '';
   $('feedback').textContent = '';
   $('feedback').className = 'feedback';
   $('practice-explanation').classList.add('hidden');
@@ -407,6 +497,7 @@ function renderQuestion() {
       ? option
       : option?.name ?? option?.label ?? option?.value ?? '';
     const optionValue = String(rawOptionValue).replace(/\s+undefined\b/g, '').trim();
+    const optionLabel = String(item.optionLabels?.[optionValue] || optionValue).trim();
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'answer-option';
@@ -415,7 +506,7 @@ function renderQuestion() {
     button.setAttribute('aria-checked', 'false');
     button.dataset.answer = optionValue;
     const letter = String.fromCharCode(65 + index);
-    button.setAttribute('aria-label', `Option ${letter}: ${optionValue}`);
+    button.setAttribute('aria-label', `Option ${letter}: ${optionLabel}`);
     const label = document.createElement('strong');
     label.textContent = `${letter}.`;
     // Measure notation only after its button has joined the answer grid.
@@ -442,7 +533,7 @@ function renderQuestion() {
       button.classList.add('time-signature-answer-option');
       button.innerHTML = `<strong class="answer-choice-label">${letter}.</strong>${timeSignatureMarkMarkup({ label: option })}`;
     } else {
-      button.append(label, document.createTextNode(` ${optionValue}`));
+      button.append(label, document.createTextNode(` ${optionLabel}`));
     }
     button.addEventListener('click', () => chooseAnswer(button, optionValue));
   });
@@ -886,7 +977,7 @@ function renderNeedsPracticeView() {
       action.textContent = 'Practise this pattern';
     } else if (recommendedSkill) {
       heading.textContent = `Build confidence in ${recommendedSkill.label}`;
-      detail.textContent = `Your recent score is ${Math.round(recommendedSkill.score * 100)}%. A short adaptive set will focus on this skill and include fresh questions.`;
+      detail.textContent = `Recent score: ${Math.round(recommendedSkill.score * 100)}% (${recommendedSkill.correct}/${recommendedSkill.total} questions across ${recommendedSkill.sessionCount} ${recommendedSkill.sessionCount === 1 ? 'test' : 'tests'}). A short adaptive set will focus on this skill and include fresh questions.`;
       action.classList.add('adaptive-practice-action');
       action.dataset.adaptivePractice = 'true';
       action.textContent = `Start practice · ${state.questionCount} questions`;
@@ -1133,12 +1224,13 @@ function renderActiveHistoryView() {
 
 let historyReturnScreen = 'test';
 
-function openHistoryView(view) {
+function openHistoryView(view, { pushRoute = true, updateReturn = true } = {}) {
   if (!$(`${view}-screen`)) return;
   const previous = visibleScreen();
-  if (['test', 'result', 'settings'].includes(previous)) historyReturnScreen = previous;
+  if (updateReturn && ['test', 'result', 'settings'].includes(previous)) historyReturnScreen = previous;
   stopQuestionTimer(true);
   showScreen(view);
+  if (pushRoute) writeScreenRoute(view);
   renderActiveHistoryView();
   if (authState.idToken || window.ABRSM_HISTORY_USER_ID) {
     if (view === 'stats') $('stats-sync-status').textContent = 'Syncing your test history…';
@@ -1155,8 +1247,7 @@ function openHistoryView(view) {
 }
 
 function closeHistoryView() {
-  showScreen(historyReturnScreen);
-  if (historyReturnScreen === 'test' && !state.locked) startQuestionTimer(true);
+  returnToScreen(historyReturnScreen);
 }
 
 function createCategoryPractice(category) {
@@ -1176,6 +1267,7 @@ function createCategoryPractice(category) {
   state.score = 0;
   state.selected = null;
   state.locked = false;
+  writeScreenRoute('test', { replace: true });
   showScreen('test');
   renderQuestion();
 }
@@ -1224,6 +1316,7 @@ function createAdaptivePractice() {
   state.score = 0;
   state.selected = null;
   state.locked = false;
+  writeScreenRoute('test', { replace: true });
   showScreen('test');
   renderQuestion();
 }
@@ -1283,6 +1376,7 @@ function createMisconceptionPractice(category, questionForm, misconceptionId) {
   state.score = 0;
   state.selected = null;
   state.locked = false;
+  writeScreenRoute('test', { replace: true });
   showScreen('test');
   renderQuestion();
   return true;
@@ -1362,7 +1456,9 @@ function renderTonicTriadAnswers(item) {
   const noteStatus = document.createElement('p');
   noteStatus.className = 'triad-note-status';
   noteStatus.id = 'triad-note-status';
+  noteStatus.setAttribute('role', 'status');
   noteStatus.setAttribute('aria-live', 'polite');
+  noteStatus.setAttribute('aria-atomic', 'true');
   const removeNote = document.createElement('button');
   removeNote.type = 'button';
   removeNote.className = 'triad-remove-note';
@@ -1783,6 +1879,7 @@ function renderChordFunctionAnswers() {
   status.className = 'chord-function-status';
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
+  status.setAttribute('aria-atomic', 'true');
   const romanLabels = ['I', 'IV', 'V'];
   const assignments = ['', '', ''];
   const selects = [];
@@ -2015,6 +2112,9 @@ function showPracticeExplanation(item, correct, timedOut) {
   title.textContent = timedOut ? "Time's up" : correct ? 'Correct!' : 'Not quite';
   title.className = correct ? 'practice-result-good' : 'practice-result-bad';
   $('practice-correct-answer').textContent = formatHistoryAnswer(item, item.correct);
+  $('practice-result-announcement').textContent = timedOut
+    ? `Time's up. Correct answer: ${formatHistoryAnswer(item, item.correct)}.`
+    : correct ? 'Correct.' : `Not quite. Correct answer: ${formatHistoryAnswer(item, item.correct)}.`;
   const wrongFeedback = $('practice-wrong-feedback');
   const inlineFeedbackShown = !correct && !timedOut && showInlineWrongFeedback(item, state.selected);
   wrongFeedback.classList.toggle('hidden', correct || inlineFeedbackShown);
@@ -2074,6 +2174,9 @@ function submitAnswer(timedOut = false) {
     : state.selected === item.correct;
   if (correct) state.score += 1;
   recordPracticeAttempt(item, correct, timedOut);
+  $('answer-announcement').textContent = state.practiceMode ? '' : timedOut
+    ? `Time's up. Correct answer: ${formatHistoryAnswer(item, item.correct)}.`
+    : correct ? 'Correct.' : `Not quite. Correct answer: ${formatHistoryAnswer(item, item.correct)}.`;
   if (item.answerType === 'barline-placement') showBarlineCorrection(item, state.selected);
   if (state.practiceMode) {
     showPracticeExplanation(item, correct, timedOut);
@@ -2135,6 +2238,9 @@ function renderResults() {
   const wrong = state.test.filter((item) => item.userAnswer !== item.correct);
   $('result-title').textContent = `${state.score} / ${state.test.length}`;
   $('result-summary').textContent = wrong.length === 0 ? 'Perfect score — every answer was correct.' : `${wrong.length} question${wrong.length === 1 ? '' : 's'} to review.`;
+  $('result-announcement').textContent = wrong.length === 0
+    ? `Test complete. Perfect score: ${state.score} of ${state.test.length} correct.`
+    : `Test complete. ${state.score} of ${state.test.length} correct. ${wrong.length} question${wrong.length === 1 ? '' : 's'} to review.`;
   renderTargetedPracticeSummary();
   const review = $('review');
   review.innerHTML = '';
@@ -2143,6 +2249,7 @@ function renderResults() {
     perfect.className = 'review-item correct-item';
     perfect.innerHTML = '<h3>Excellent work.</h3><p>Try another test to practise with a fresh mix of questions.</p>';
     review.appendChild(perfect);
+    $('result-title').focus({ preventScroll: true });
     return;
   }
   wrong.forEach((item) => {
@@ -2166,6 +2273,7 @@ function renderResults() {
     wrongReason.append(wrongLabel, document.createTextNode(` ${buildWrongAnswerExplanation(item, item.userAnswer)}`));
     card.appendChild(wrongReason);
   });
+  $('result-title').focus({ preventScroll: true });
 }
 
 let appInitialized = false;
@@ -2176,8 +2284,14 @@ function initializeQuizApp() {
   });
   if (appInitialized || !$('test-screen')) return;
   appInitialized = true;
+  const requestedInitialView = screenFromLocation();
   enableRadioArrowNavigation($('answers'));
   Object.assign(state, loadPreferences());
+  applyTheme(state.theme);
+  const systemTheme = window.matchMedia?.('(prefers-color-scheme: dark)');
+  systemTheme?.addEventListener?.('change', () => {
+    if (state.theme === 'system') applyTheme('system');
+  });
   configureAuthUI({ renderAuthState, setAuthMessage });
   initializeHistorySync();
   window.addEventListener('abrsm-history-changed', () => {
@@ -2207,6 +2321,20 @@ function initializeQuizApp() {
     }
   });
   const header = document.querySelector('.site-header');
+  const categorySelector = document.querySelector('.category-selector');
+  const categoryButtons = document.querySelector('.category-buttons');
+  const updateCategoryOverflow = () => {
+    if (!categorySelector || !categoryButtons) return;
+    const hasMore = categoryButtons.scrollWidth > categoryButtons.clientWidth + 2
+      && categoryButtons.scrollLeft + categoryButtons.clientWidth < categoryButtons.scrollWidth - 2;
+    categorySelector.classList.toggle('has-more-categories', hasMore);
+  };
+  categoryButtons?.addEventListener('scroll', updateCategoryOverflow, { passive: true });
+  window.addEventListener('resize', updateCategoryOverflow, { passive: true });
+  if (categoryButtons && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(updateCategoryOverflow).observe(categoryButtons);
+  }
+  updateCategoryOverflow();
   const scrollPositions = new WeakMap();
   scrollPositions.set(document, Math.max(0, window.scrollY));
   let previousScrollDirection = 0;
@@ -2214,6 +2342,14 @@ function initializeQuizApp() {
   let scrollFrame = 0;
   let pendingScrollTarget = document;
   const setHeaderHidden = (hidden) => header?.classList.toggle('header-hidden', hidden);
+  const resetHeaderScrollDirection = () => {
+    previousScrollDirection = 0;
+    scrollDirectionDistance = 0;
+  };
+  header?.addEventListener('focusin', () => {
+    resetHeaderScrollDirection();
+    setHeaderHidden(false);
+  });
   const handleHeaderScroll = (event) => {
     const rawTarget = event.target;
     const target = rawTarget instanceof Element && rawTarget !== document.documentElement && rawTarget !== document.body
@@ -2233,9 +2369,9 @@ function initializeQuizApp() {
       const delta = currentY - previousY;
       scrollPositions.set(pendingScrollTarget, currentY);
       const menuIsOpen = userMenu && !userMenu.classList.contains('hidden');
-      if (currentY <= 72 || menuIsOpen) {
-        previousScrollDirection = 0;
-        scrollDirectionDistance = 0;
+      const headerHasFocus = header?.contains(document.activeElement);
+      if (currentY <= 72 || menuIsOpen || headerHasFocus) {
+        resetHeaderScrollDirection();
         setHeaderHidden(false);
         return;
       }
@@ -2300,12 +2436,18 @@ function initializeQuizApp() {
   $('timer-enabled').addEventListener('change', (event) => {
     state.timerEnabled = event.target.checked;
     settingsChanged = true;
+    syncSettingsControls();
     savePreferences();
   });
   $('timer-duration').addEventListener('input', (event) => {
     state.timePerQuestion = Math.min(60, Math.max(15, Number(event.target.value) || TIMER_SECONDS));
     $('timer-duration-value').textContent = `${state.timePerQuestion} seconds`;
     settingsChanged = true;
+    savePreferences();
+  });
+  $('appearance-theme').addEventListener('change', (event) => {
+    state.theme = ['system', 'light', 'dark'].includes(event.target.value) ? event.target.value : 'system';
+    applyTheme(state.theme);
     savePreferences();
   });
   $('practice-mode-toggle').addEventListener('click', () => {
@@ -2319,9 +2461,26 @@ function initializeQuizApp() {
   syncSettingsControls();
   setActiveGrade(state.grade);
   createTest(state.questionCount, state.category);
+  writeScreenRoute(requestedInitialView, { replace: true, depth: 0 });
+  if (requestedInitialView === 'settings') openSettings({ pushRoute: false });
+  else if (requestedInitialView !== 'test') openHistoryView(requestedInitialView, { pushRoute: false });
+  window.addEventListener('popstate', () => {
+    const target = screenFromLocation();
+    const previous = visibleScreen();
+    if (target === 'settings') {
+      if (previous !== 'settings') settingsReturnScreen = previous;
+      openSettings({ pushRoute: false });
+      return;
+    }
+    if (['mistakes', 'needs-practice', 'stats'].includes(target)) {
+      openHistoryView(target, { pushRoute: false, updateReturn: !['settings'].includes(previous) });
+      return;
+    }
+    showScreen('test');
+    if (!state.locked) startQuestionTimer(true);
+  });
   renderAuthState();
   void initializeGoogleSignIn();
-  if (new URLSearchParams(window.location.search).get('view') === 'stats') openHistoryView('stats');
 }
 
 export { initializeQuizApp };

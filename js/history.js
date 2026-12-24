@@ -25,15 +25,16 @@ function loadPreferences() {
     const validCategories = ['terms', 'intervals', 'pitches', 'tonic-triads', 'time-signatures', 'key-signatures', 'music-in-context'];
     const category = validCategories.includes(value.category) ? value.category : 'terms';
     const grade = Number.isInteger(value.grade) && value.grade >= 1 && value.grade <= 5 ? value.grade : 3;
+    const theme = ['system', 'light', 'dark'].includes(value.theme) ? value.theme : 'system';
     const storedQuestionCount = Number(value.questionCount ?? value.questionCounts?.[category] ?? value.questionCounts?.terms);
     const questionCount = QUESTION_COUNT_OPTIONS.includes(storedQuestionCount) ? storedQuestionCount : DEFAULT_QUESTION_COUNT;
     const storedTimerSeconds = Number(value.timePerQuestion);
     const timePerQuestion = Number.isFinite(storedTimerSeconds)
       ? Math.min(MAX_TIMER_SECONDS, Math.max(MIN_TIMER_SECONDS, Math.round(storedTimerSeconds)))
       : TIMER_SECONDS;
-    return { category, grade, timerEnabled: Boolean(value.timerEnabled), timePerQuestion, practiceMode: Boolean(value.practiceMode), questionCount };
+    return { category, grade, timerEnabled: Boolean(value.timerEnabled), timePerQuestion, practiceMode: Boolean(value.practiceMode), theme, questionCount };
   } catch (error) {
-    return { category: 'terms', grade: 3, timerEnabled: false, timePerQuestion: TIMER_SECONDS, practiceMode: false, questionCount: DEFAULT_QUESTION_COUNT };
+    return { category: 'terms', grade: 3, timerEnabled: false, timePerQuestion: TIMER_SECONDS, practiceMode: false, theme: 'system', questionCount: DEFAULT_QUESTION_COUNT };
   }
 }
 
@@ -45,6 +46,7 @@ function savePreferences() {
       timerEnabled: state.timerEnabled,
       timePerQuestion: state.timePerQuestion,
       practiceMode: state.practiceMode,
+      theme: ['system', 'light', 'dark'].includes(state.theme) ? state.theme : 'system',
       questionCount: state.questionCount,
     }));
   } catch (error) {

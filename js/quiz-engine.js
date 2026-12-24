@@ -3,7 +3,7 @@
 import { ornamentQuestions } from './ornament-questions.js';
 import { barlinePlacementQuestions } from './barline-placement.js';
 import { accidentalSelectionQuestions } from './accidental-selection.js';
-import { musicInContextSets } from './music-in-context.js?v=2.8.15';
+import { musicInContextSets } from './music-in-context.js?v=2.8.16';
 import { BANK, buildExplanation, ensureQuestionMetadata, isTermDistractor, stableQuestionSnapshot } from './question-bank.js';
 import {
   INTERVAL_DIATONIC_STEPS,
@@ -171,11 +171,21 @@ function makeQuestion(grade, entry) {
   // the specific marking so the learner can tell which symbol is being asked.
   // Text-only entries name the term because the definition is being recalled.
   const question = entry.displayQuestion || entry.question;
+  const optionLabels = Object.fromEntries(distractorEntries.flatMap((distractor) => {
+    const answer = String(distractor.answer).trim();
+    const term = String(distractor.questionKey || distractor.question || '').replace(/\s+means:\s*$/i, '').trim();
+    const qualifier = answer.toLowerCase() === 'not'
+      ? 'not (a negation)'
+      : answer.toLowerCase() === 'movement'
+        ? 'movement or motion'
+        : '';
+    return qualifier ? [[answer, `${term}: ${qualifier}`]] : [];
+  }));
   const optionExplanations = Object.fromEntries(distractorEntries.map((distractor) => [
     distractor.answer,
     `That definition belongs to “${distractor.questionKey || distractor.question}.” This question asks about “${entry.questionKey || entry.question},” which means ${correct}.`,
   ]));
-  return { ...entry, questionKey: entry.question, question, questionForm: entry.image ? 'notation-sign' : 'term-definition', correct, options: shuffle([correct, ...distractors]), optionExplanations, userAnswer: null };
+  return { ...entry, questionKey: entry.question, question, questionForm: entry.image ? 'notation-sign' : 'term-definition', correct, options: shuffle([correct, ...distractors]), optionLabels, optionExplanations, userAnswer: null };
 }
 
 function randomFrom(list) {

@@ -3,7 +3,7 @@
 import { ornamentQuestions } from './ornament-questions.js';
 import { barlinePlacementQuestions } from './barline-placement.js';
 import { accidentalSelectionQuestions } from './accidental-selection.js';
-import { musicInContextSets } from './music-in-context.js?v=2.8.19';
+import { musicInContextSets } from './music-in-context.js?v=2.8.20';
 import { BANK, buildExplanation, ensureQuestionMetadata, isTermDistractor, stableQuestionSnapshot } from './question-bank.js';
 import {
   INTERVAL_DIATONIC_STEPS,

@@ -345,8 +345,8 @@ async function restorePersistentAuthSession() {
     const synced = await refreshPracticeHistory();
     if (authState.userId !== result.user.userId) return false;
     authUi.setAuthMessage(synced.synced.synced
-      ? 'Signed in. Your history is synced.'
-      : 'Signed in. History sync will retry when a connection is available.', synced.synced.synced ? 'success' : '');
+      ? ''
+      : 'Signed in. History sync will retry when a connection is available.');
     return true;
   } catch {
     return false;
@@ -554,7 +554,7 @@ async function handleGoogleCredential(response) {
   const result = await refreshPracticeHistory();
   if (authState.idToken !== token) return;
   if (result.synced.synced) {
-    authUi.setAuthMessage('History merged and synced.', 'success');
+    authUi.setAuthMessage('');
   } else if (result.remote.ok) {
     authUi.setAuthMessage('Signed in; history is saved locally until sync is available.');
   } else {

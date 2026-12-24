@@ -11,7 +11,7 @@ const MAX_SYNC_SESSIONS = 100;
 const MAX_SYNC_ATTEMPTS = 100;
 const QUESTION_COUNT_OPTIONS = Object.freeze([5, 10, 15]);
 const DEFAULT_QUESTION_COUNT = 15;
-const authState = { idToken: null, userId: null, email: null, name: null, lastSync: null, syncIssue: null, googleReady: false };
+const authState = { idToken: null, userId: null, email: null, name: null, lastSync: null, syncIssue: null, googleReady: false, hasPersistentSession: false };
 const authUi = { renderAuthState() {}, setAuthMessage() {} };
 
 function configureAuthUI(callbacks = {}) {
@@ -339,6 +339,7 @@ async function restorePersistentAuthSession() {
     authState.userId = result.user.userId;
     authState.email = typeof result.user.email === 'string' ? result.user.email : null;
     authState.name = typeof result.user.name === 'string' ? result.user.name : null;
+    authState.hasPersistentSession = true;
     authUi.renderAuthState();
     authUi.setAuthMessage('Restoring your history…');
     const synced = await refreshPracticeHistory();
@@ -546,6 +547,7 @@ async function handleGoogleCredential(response) {
   authState.userId = persistentUser?.userId || `google:${claims.sub}`;
   authState.email = persistentUser?.email ?? (typeof claims.email === 'string' ? claims.email : null);
   authState.name = persistentUser?.name ?? (typeof claims.name === 'string' ? claims.name : null);
+  authState.hasPersistentSession = Boolean(persistentUser);
   window.ABRSM_HISTORY_AUTH_TOKEN = token;
   authUi.renderAuthState();
   authUi.setAuthMessage('Merging local history…');
@@ -563,13 +565,14 @@ async function handleGoogleCredential(response) {
 function signOutGoogle() {
   if (window.google?.accounts?.id?.disableAutoSelect) window.google.accounts.id.disableAutoSelect();
   const sessionEndpoint = historyEndpoint('/auth/session');
-  if (sessionEndpoint && typeof window.fetch === 'function') {
+  if (authState.hasPersistentSession && sessionEndpoint && typeof window.fetch === 'function') {
     void window.fetch(sessionEndpoint, { method: 'DELETE', credentials: 'include' }).catch(() => {});
   }
   authState.idToken = null;
   authState.userId = null;
   authState.email = null;
   authState.name = null;
+  authState.hasPersistentSession = false;
   authState.lastSync = null;
   authState.syncIssue = null;
   state.sessionId = null;

@@ -2,14 +2,14 @@ import { appendPerformanceControls, stopPerformancePlayback } from './performanc
 import { appendListeningControls, stopListeningPlayback } from './listening-playback.js';
 import { barlineFeedback } from './barline-feedback.js';
 import { rhythmEvents, rhythmAccents, createRhythmPlayer } from './rhythm-playback.js';
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.17';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.17';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.17';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.18';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.18';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.18';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.17';
-import { APP_VERSION } from './config.js?v=2.8.17';
+} from './question-review.js?v=2.8.18';
+import { APP_VERSION } from './config.js?v=2.8.18';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -27,7 +27,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.17';
+} from './quiz-engine.js?v=2.8.18';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -45,7 +45,7 @@ import {
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.17';
+} from './history.js?v=2.8.18';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -84,7 +84,7 @@ function renderAuthState() {
   const signIn = $('google-signin');
   const signOut = $('sign-out-button');
   if (!status || !signIn || !signOut) return;
-  if (authState.idToken) {
+  if (authState.userId) {
     status.textContent = `Signed in${authState.email ? ` as ${authState.email}` : ''}`;
     signIn.classList.add('hidden');
     signOut.classList.remove('hidden');
@@ -114,11 +114,11 @@ function renderHeaderSyncStatus() {
     label = 'Sync pending';
     detail = 'History sync is pending and will retry when a connection is available.';
     tone = 'is-pending';
-  } else if (authState.idToken && authState.lastSync) {
+  } else if (authState.userId && authState.lastSync) {
     label = 'Synced';
     detail = `History synced ${formatTestDate(authState.lastSync)}.`;
     tone = 'is-synced';
-  } else if (authState.idToken) {
+  } else if (authState.userId) {
     label = 'Sync on';
     detail = 'Signed in. Account sync runs when connected.';
     tone = 'is-synced';
@@ -1072,7 +1072,7 @@ function renderStatsView() {
     : authState.syncIssue === 'sign-in' ? 'Sign in again to sync your history.'
     : authState.syncIssue ? 'History sync is pending.'
     : authState.lastSync ? `Last synced ${formatTestDate(authState.lastSync)}.`
-    : authState.idToken ? 'Saved on this device. Account sync runs when connected.'
+    : authState.userId ? 'Saved on this device. Account sync runs when connected.'
       : 'Saved on this device. Sign in to sync across devices.';
   if (!sessions.length) {
     summarySection?.classList.add('hidden');
@@ -1232,7 +1232,7 @@ function openHistoryView(view, { pushRoute = true, updateReturn = true } = {}) {
   showScreen(view);
   if (pushRoute) writeScreenRoute(view);
   renderActiveHistoryView();
-  if (authState.idToken || window.ABRSM_HISTORY_USER_ID) {
+  if (authState.userId || window.ABRSM_HISTORY_USER_ID) {
     if (view === 'stats') $('stats-sync-status').textContent = 'Syncing your test history…';
     void refreshPracticeHistory().then((result) => {
       if (visibleScreen() !== view) return;

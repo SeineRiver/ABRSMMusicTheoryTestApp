@@ -121,13 +121,14 @@ function savePracticeHistory() {
 }
 
 let historySyncQueue = Promise.resolve();
-function syncPracticeHistory(endpoint = window.ABRSM_HISTORY_API_URL, userId = window.ABRSM_HISTORY_USER_ID) {
+function syncPracticeHistory(endpoint = window.ABRSM_HISTORY_API_URL, userId = authState.userId || window.ABRSM_HISTORY_USER_ID) {
   // Keep an older upload from finishing after a newer session summary.
   const token = currentHistoryToken();
   const ownerId = practiceHistory.ownerId;
   const devUserAtEnqueue = window.ABRSM_HISTORY_USER_ID;
   const sameAccount = () => token === currentHistoryToken() && ownerId === practiceHistory.ownerId
-    && (token || devUserAtEnqueue === window.ABRSM_HISTORY_USER_ID);
+    && (token || devUserAtEnqueue === window.ABRSM_HISTORY_USER_ID)
+    && (token || !authState.userId || userId === authState.userId);
   const pending = historySyncQueue.then(async () => {
     if (!sameAccount()) return { synced: false, reason: 'account-changed' };
     const result = await uploadPracticeHistory(endpoint, userId, token, sameAccount);
@@ -153,8 +154,8 @@ async function uploadPracticeHistory(endpoint, userId, token, sameAccount) {
   if (!endpoint || typeof window.fetch !== 'function') return { synced: false, reason: 'not-configured' };
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  else if (userId) headers['X-User-Id'] = userId;
-  else return { synced: false, reason: 'not-authenticated' };
+  else if (window.ABRSM_HISTORY_USER_ID) headers['X-User-Id'] = window.ABRSM_HISTORY_USER_ID;
+  else if (!userId) return { synced: false, reason: 'not-authenticated' };
 
   const sessions = practiceHistory.sessions.filter((record) => record.syncedRevision !== sessionRevision(record))
     .map(({ syncedRevision, ...record }) => record);
@@ -174,7 +175,7 @@ async function uploadPracticeHistory(endpoint, userId, token, sameAccount) {
       const attemptOffset = (index - Math.max(sessionBatches - 1, 0)) * MAX_SYNC_ATTEMPTS;
       const attemptBatch = attemptOffset < 0 ? [] : attempts.slice(attemptOffset, attemptOffset + MAX_SYNC_ATTEMPTS);
       const response = await window.fetch(endpoint, {
-        method: 'POST', headers,
+        method: 'POST', headers, credentials: 'include',
         body: JSON.stringify({ version: 1, sessions: sessionBatch, attempts: attemptBatch }),
       });
       if (!response.ok) return { synced: false, status: response.status };
@@ -205,7 +206,7 @@ async function uploadPracticeHistory(endpoint, userId, token, sameAccount) {
 }
 
 function schedulePracticeHistorySync() {
-  if (!window.ABRSM_HISTORY_API_URL || (!authState.idToken && !window.ABRSM_HISTORY_AUTH_TOKEN && !window.ABRSM_HISTORY_USER_ID)) return;
+  if (!window.ABRSM_HISTORY_API_URL || (!authState.userId && !authState.idToken && !window.ABRSM_HISTORY_AUTH_TOKEN && !window.ABRSM_HISTORY_USER_ID)) return;
   if (historySyncTimer !== null) window.clearTimeout(historySyncTimer);
   historySyncTimer = window.setTimeout(() => {
     historySyncTimer = null;
@@ -217,14 +218,15 @@ async function fetchRemotePracticeHistory() {
   const endpoint = historyEndpoint('/history');
   const token = authState.idToken || window.ABRSM_HISTORY_AUTH_TOKEN;
   const devUserId = window.ABRSM_HISTORY_USER_ID;
-  if (!endpoint || (!token && !devUserId)) return { ok: false, reason: 'not-configured' };
+  const signedInUserId = authState.userId;
+  if (!endpoint || (!token && !devUserId && !signedInUserId)) return { ok: false, reason: 'not-configured' };
   try {
-    const headers = token ? { Authorization: `Bearer ${token}` } : { 'X-User-Id': devUserId };
+    const headers = token ? { Authorization: `Bearer ${token}` } : devUserId ? { 'X-User-Id': devUserId } : {};
     const sessions = [];
     const attempts = [];
     let next;
     do {
-      if (token !== currentHistoryToken() || devUserId !== window.ABRSM_HISTORY_USER_ID) {
+      if (token !== currentHistoryToken() || devUserId !== window.ABRSM_HISTORY_USER_ID || signedInUserId !== authState.userId) {
         return { ok: false, reason: 'account-changed' };
       }
       const url = new URL(endpoint);
@@ -232,7 +234,7 @@ async function fetchRemotePracticeHistory() {
         url.searchParams.set('sessionsBefore', next.sessions || '-');
         url.searchParams.set('attemptsBefore', next.attempts || '-');
       }
-      const response = await window.fetch(url.toString(), { headers });
+      const response = await window.fetch(url.toString(), { headers, credentials: 'include' });
       if (!response.ok) return { ok: false, status: response.status };
       const page = await response.json();
       if (Array.isArray(page.sessions)) sessions.push(...page.sessions);
@@ -324,9 +326,36 @@ function refreshPracticeHistory() {
 }
 
 let historySyncInitialized = false;
+let authSessionRestorePromise = null;
+
+async function restorePersistentAuthSession() {
+  const endpoint = historyEndpoint('/auth/session');
+  if (!endpoint || typeof window.fetch !== 'function') return false;
+  try {
+    const response = await window.fetch(endpoint, { credentials: 'include' });
+    if (!response.ok) return false;
+    const result = await response.json();
+    if (!result.signedIn || !result.user?.userId || authState.idToken) return false;
+    authState.userId = result.user.userId;
+    authState.email = typeof result.user.email === 'string' ? result.user.email : null;
+    authState.name = typeof result.user.name === 'string' ? result.user.name : null;
+    authUi.renderAuthState();
+    authUi.setAuthMessage('Restoring your history…');
+    const synced = await refreshPracticeHistory();
+    if (authState.userId !== result.user.userId) return false;
+    authUi.setAuthMessage(synced.synced.synced
+      ? 'Signed in. Your history is synced.'
+      : 'Signed in. History sync will retry when a connection is available.', synced.synced.synced ? 'success' : '');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function initializeHistorySync() {
   if (historySyncInitialized) return;
   historySyncInitialized = true;
+  authSessionRestorePromise = restorePersistentAuthSession();
   const retry = () => { void refreshPracticeHistory(); };
   window.addEventListener('online', retry);
   document.addEventListener('visibilitychange', () => {
@@ -494,10 +523,29 @@ async function handleGoogleCredential(response) {
     authUi.setAuthMessage('Google sign-in did not return a valid identity.', 'error');
     return;
   }
+  const sessionEndpoint = historyEndpoint('/auth/session');
+  let persistentUser = null;
+  if (sessionEndpoint) {
+    try {
+      const sessionResponse = await window.fetch(sessionEndpoint, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: token }),
+      });
+      if (sessionResponse.ok) {
+        const sessionResult = await sessionResponse.json();
+        if (sessionResult.signedIn && sessionResult.user?.userId) persistentUser = sessionResult.user;
+      }
+    } catch {
+      // The current Google credential can still sync this visit if the session
+      // endpoint is unavailable; a persistent session will be created next sign-in.
+    }
+  }
   authState.idToken = token;
-  authState.userId = `google:${claims.sub}`;
-  authState.email = typeof claims.email === 'string' ? claims.email : null;
-  authState.name = typeof claims.name === 'string' ? claims.name : null;
+  authState.userId = persistentUser?.userId || `google:${claims.sub}`;
+  authState.email = persistentUser?.email ?? (typeof claims.email === 'string' ? claims.email : null);
+  authState.name = persistentUser?.name ?? (typeof claims.name === 'string' ? claims.name : null);
   window.ABRSM_HISTORY_AUTH_TOKEN = token;
   authUi.renderAuthState();
   authUi.setAuthMessage('Merging local history…');
@@ -514,6 +562,10 @@ async function handleGoogleCredential(response) {
 
 function signOutGoogle() {
   if (window.google?.accounts?.id?.disableAutoSelect) window.google.accounts.id.disableAutoSelect();
+  const sessionEndpoint = historyEndpoint('/auth/session');
+  if (sessionEndpoint && typeof window.fetch === 'function') {
+    void window.fetch(sessionEndpoint, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+  }
   authState.idToken = null;
   authState.userId = null;
   authState.email = null;
@@ -555,6 +607,7 @@ async function initializeGoogleSignIn() {
     // Request a fresh credential for a returning Google session after reload.
     // The ID token itself is intentionally not persisted in browser storage.
     auto_select: true,
+    itp_support: true,
     cancel_on_tap_outside: true,
     use_fedcm_for_prompt: true,
   });
@@ -562,14 +615,16 @@ async function initializeGoogleSignIn() {
   window.google.accounts.id.renderButton(signIn, { theme: 'outline', size: 'medium', text: 'signin_with', shape: 'rectangular' });
   authState.googleReady = true;
   authUi.renderAuthState();
-  // auto_select only takes effect when One Tap is requested. This lets Google
-  // restore the account after a reload and issue a new short-lived ID token.
-  window.google.accounts.id.prompt();
+  // Prefer the first-party session. One Tap remains a recovery path if its
+  // session cookie has expired or is unavailable on this browser.
+  void authSessionRestorePromise?.then((restored) => {
+    if (!restored && !authState.userId) window.google.accounts.id.prompt();
+  });
 }
 
 window.ABRSM_AUTH = {
   signOut: signOutGoogle,
-  getState: () => ({ signedIn: Boolean(authState.idToken), email: authState.email, lastSync: authState.lastSync }),
+  getState: () => ({ signedIn: Boolean(authState.userId), email: authState.email, lastSync: authState.lastSync }),
 };
 
 export {

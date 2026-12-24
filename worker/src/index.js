@@ -2,6 +2,8 @@ const MAX_SESSIONS_PER_SYNC = 100;
 const MAX_ATTEMPTS_PER_SYNC = 2000;
 const HISTORY_PAGE_SIZE = 100;
 const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+const AUTH_SESSION_COOKIE = 'mtq_session';
+const AUTH_SESSION_SECONDS = 60 * 60 * 24 * 30;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -18,8 +20,9 @@ function corsHeaders(request, env) {
     .filter(Boolean);
   const headers = {
     'Access-Control-Allow-Headers': 'authorization, content-type, x-user-id',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'DELETE, GET, POST, OPTIONS',
     'Access-Control-Max-Age': '86400',
+    'Access-Control-Allow-Credentials': 'true',
     Vary: 'Origin',
   };
   if (requestedOrigin && allowedOrigins.includes(requestedOrigin)) {
@@ -28,13 +31,14 @@ function corsHeaders(request, env) {
   return headers;
 }
 
-function json(data, status = 200, request, env) {
+function json(data, status = 200, request, env, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       ...corsHeaders(request, env),
+      ...extraHeaders,
     },
   });
 }
@@ -137,7 +141,66 @@ async function verifyGoogleIdToken(token, env) {
   }
   if (typeof payload.sub !== 'string' || payload.sub.length === 0) throw new HttpError(401, 'Google ID token has no subject');
   if (payload.email_verified !== true) throw new HttpError(401, 'Google email is not verified');
-  return `google:${payload.sub}`;
+  return {
+    userId: `google:${payload.sub}`,
+    email: typeof payload.email === 'string' ? payload.email : null,
+    name: typeof payload.name === 'string' ? payload.name : null,
+  };
+}
+
+function authCookieValue(request) {
+  const cookieHeader = request.headers.get('Cookie') || '';
+  const cookie = cookieHeader.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${AUTH_SESSION_COOKIE}=`));
+  if (!cookie) return null;
+  try { return decodeURIComponent(cookie.slice(AUTH_SESSION_COOKIE.length + 1)); } catch { return null; }
+}
+
+async function hashAuthSessionToken(token) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function createAuthSessionToken() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function authSessionCookie(token, maxAge = AUTH_SESSION_SECONDS) {
+  return `${AUTH_SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+async function getAuthSession(request, env) {
+  const token = authCookieValue(request);
+  if (!token || !env.abrsm) return null;
+  const tokenHash = await hashAuthSessionToken(token);
+  const now = new Date().toISOString();
+  const session = await env.abrsm.prepare(
+    'SELECT user_id AS userId, email, name, expires_at AS expiresAt FROM auth_sessions WHERE token_hash = ? AND expires_at > ? LIMIT 1',
+  ).bind(tokenHash, now).first();
+  return session || null;
+}
+
+async function createAuthSession(request, env) {
+  let body;
+  try { body = await request.json(); } catch { throw new HttpError(400, 'Request body must be valid JSON'); }
+  const credential = requireString(body?.credential, 'credential', 10000);
+  const identity = await verifyGoogleIdToken(credential, env);
+  const previousToken = authCookieValue(request);
+  if (previousToken) {
+    const previousHash = await hashAuthSessionToken(previousToken);
+    await env.abrsm.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').bind(previousHash).run();
+  }
+  const token = createAuthSessionToken();
+  const tokenHash = await hashAuthSessionToken(token);
+  const createdAt = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + AUTH_SESSION_SECONDS * 1000).toISOString();
+  await env.abrsm.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').bind(createdAt).run();
+  await env.abrsm.prepare(
+    `INSERT INTO auth_sessions (token_hash, user_id, email, name, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).bind(tokenHash, identity.userId, identity.email, identity.name, createdAt, expiresAt).run();
+  return { token, user: { ...identity, expiresAt } };
 }
 
 async function requestUserId(request, env) {
@@ -149,10 +212,13 @@ async function requestUserId(request, env) {
     if (userId) return requireString(userId, 'X-User-Id', 160);
   }
 
+  const session = await getAuthSession(request, env);
+  if (session) return session.userId;
+
   const authorization = request.headers.get('Authorization') || '';
   const tokenMatch = authorization.match(/^Bearer\s+(.+)$/i);
   if (!tokenMatch) throw new HttpError(401, 'Authentication is required');
-  return verifyGoogleIdToken(tokenMatch[1], env);
+  return (await verifyGoogleIdToken(tokenMatch[1], env)).userId;
 }
 
 function parseQuestionSnapshot(value) {
@@ -455,6 +521,29 @@ export default {
       }
       if (request.method === 'GET' && url.pathname === '/api/v1/auth/config') {
         return json({ ok: true, googleClientId: env.GOOGLE_CLIENT_ID || null }, 200, request, env);
+      }
+      if (url.pathname === '/api/v1/auth/session') {
+        if (request.method === 'GET') {
+          const session = await getAuthSession(request, env);
+          return json({ ok: true, signedIn: Boolean(session), user: session || null }, 200, request, env);
+        }
+        if (request.method === 'POST') {
+          const session = await createAuthSession(request, env);
+          return json({ ok: true, signedIn: true, user: session.user }, 200, request, env, {
+            'Set-Cookie': authSessionCookie(session.token),
+          });
+        }
+        if (request.method === 'DELETE') {
+          const token = authCookieValue(request);
+          if (token) {
+            const tokenHash = await hashAuthSessionToken(token);
+            await env.abrsm.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').bind(tokenHash).run();
+          }
+          return json({ ok: true, signedIn: false }, 200, request, env, {
+            'Set-Cookie': authSessionCookie('', 0),
+          });
+        }
+        return json({ error: 'Method not allowed' }, 405, request, env);
       }
       if (!url.pathname.startsWith('/api/v1/history')) return json({ error: 'Not found' }, 404, request, env);
       const userId = await requestUserId(request, env);

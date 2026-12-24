@@ -1,8 +1,8 @@
 import { APP_VERSION } from './js/config.js';
 import { BANK } from './js/question-bank.js';
-import { practiceHistory } from './js/history.js?v=2.8.17';
-import { testStats, formatTestDate } from './js/practice-stats.js?v=2.8.17';
-import { appendHistoryAttempt, categoryLabel } from './js/question-review.js?v=2.8.17';
+import { practiceHistory } from './js/history.js?v=2.8.18';
+import { testStats, formatTestDate } from './js/practice-stats.js?v=2.8.18';
+import { appendHistoryAttempt, categoryLabel } from './js/question-review.js?v=2.8.18';
 
 const bankContainer = document.getElementById('question-bank');
 const sessionId = new URLSearchParams(window.location.search).get('session');

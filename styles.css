@@ -14,6 +14,11 @@
   --surface-subtle: #fbfcfd;
   --surface-hover: #f7fbff;
   --background: #f5f8fb;
+  --button-disabled-bg: #e2e8f0;
+  --button-disabled-ink: #475467;
+  --primary-button-bg: #172b4d;
+  --primary-button-ink: #ffffff;
+  --primary-button-hover-bg: #174b7a;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 :root[data-theme="dark"] {
@@ -32,6 +37,11 @@
   --surface-subtle: #1c2b3c;
   --surface-hover: #20364b;
   --background: #0e1722;
+  --button-disabled-bg: #394a5c;
+  --button-disabled-ink: #d1dae5;
+  --primary-button-bg: #78b8f3;
+  --primary-button-ink: #10243a;
+  --primary-button-hover-bg: #a3d0ff;
 }
 
 * { box-sizing: border-box; }
@@ -358,10 +368,10 @@ body.quiz-view .site-header .category-selector { display: block; }
 .feedback { display: none; min-height: 24px; margin: 18px 0 8px; color: var(--muted); font-size: 0.92rem; font-weight: 700; }
 .feedback.good { color: var(--green); }
 .feedback.bad { color: var(--red); }
-.primary-button { border: 0; border-radius: 13px; background: var(--ink); color: #fff; padding: 15px 20px; font: inherit; font-weight: 800; cursor: pointer; transition: background 160ms ease, transform 160ms ease, opacity 160ms ease; }
+.primary-button { border: 0; border-radius: 13px; background: var(--primary-button-bg); color: var(--primary-button-ink); padding: 15px 20px; font: inherit; font-weight: 800; cursor: pointer; transition: background 160ms ease, transform 160ms ease, opacity 160ms ease; }
 .question-card > .primary-button { margin-top: 20px; }
-.primary-button:hover:not(:disabled), .primary-button:focus-visible { background: var(--blue-dark); transform: translateY(-1px); outline: none; }
-.primary-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.primary-button:hover:not(:disabled), .primary-button:focus-visible { background: var(--primary-button-hover-bg); transform: translateY(-1px); outline: none; }
+.primary-button:disabled { background: var(--button-disabled-bg); color: var(--button-disabled-ink); opacity: 1; cursor: not-allowed; }
 .question-image-wrap, .question-notation-wrap { margin: -4px 0 28px; padding: 14px; border-radius: 14px; background: var(--surface-subtle); border: 1px solid var(--line); min-width: 0; }
 .question-image-wrap img { display: block; max-width: 100%; width: auto; max-height: 180px; object-fit: contain; }
 .question-notation-wrap { overflow-x: auto; overflow-y: visible; -webkit-overflow-scrolling: touch; }

@@ -3,6 +3,7 @@ export const state = {
   current: 0,
   score: 0,
   selected: null,
+  answerDraft: null,
   locked: false,
   category: 'terms',
   grade: 3,

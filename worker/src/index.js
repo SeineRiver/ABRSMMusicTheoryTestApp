@@ -301,6 +301,17 @@ function normalizeFocusSkills(value) {
   }))];
 }
 
+function normalizeQuizState(value) {
+  if (value === null || value === undefined) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1
+    || !Array.isArray(value.test) || value.test.length < 1 || value.test.length > 100) {
+    throw new HttpError(400, 'session.quizState is invalid');
+  }
+  const encoded = JSON.stringify(value);
+  if (encoded.length > 500000) throw new HttpError(413, 'session.quizState is too large');
+  return encoded;
+}
+
 function normalizeSession(input, userId, now) {
   const status = requireString(input.status, 'session.status', 30);
   if (!['in-progress', 'completed', 'abandoned'].includes(status)) throw new HttpError(400, 'Invalid session.status');
@@ -324,6 +335,7 @@ function normalizeSession(input, userId, now) {
     attemptCount: integer(input.attemptCount ?? 0, 'session.attemptCount', { min: 0, max: 100 }),
     correctCount: integer(input.correctCount ?? 0, 'session.correctCount', { min: 0, max: 100 }),
     wrongCount: integer(input.wrongCount ?? 0, 'session.wrongCount', { min: 0, max: 100 }),
+    quizStateJson: normalizeQuizState(input.quizState),
     createdAt: now,
     updatedAt: isoTimestamp(input.updatedAt ?? input.completedAt ?? input.startedAt, 'session.updatedAt'),
   };
@@ -376,8 +388,8 @@ async function syncHistory(request, env, userId) {
       `INSERT INTO practice_sessions
         (id, user_id, status, category, maximum_grade, requested_question_count, question_count,
          question_form_counts_json, question_skill_counts_json, practice_type, focus_skills_json,
-         timed_mode, started_at, completed_at, score, attempt_count, correct_count, wrong_count, created_at, updated_at, revision_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         timed_mode, started_at, completed_at, score, attempt_count, correct_count, wrong_count, created_at, updated_at, revision_at, quiz_state_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          status = excluded.status,
          category = excluded.category,
@@ -396,12 +408,13 @@ async function syncHistory(request, env, userId) {
          correct_count = excluded.correct_count,
          wrong_count = excluded.wrong_count,
          updated_at = excluded.updated_at,
-         revision_at = excluded.revision_at
+         revision_at = excluded.revision_at,
+         quiz_state_json = excluded.quiz_state_json
        WHERE practice_sessions.user_id = excluded.user_id
          AND excluded.attempt_count >= practice_sessions.attempt_count
          AND (practice_sessions.status <> 'completed' OR excluded.status = 'completed')
          AND excluded.revision_at > COALESCE(practice_sessions.revision_at, practice_sessions.completed_at, practice_sessions.started_at)`,
-    ).bind(session.id, session.userId, session.status, session.category, session.maximumGrade, session.requestedQuestionCount, session.questionCount, JSON.stringify(session.questionFormCounts), JSON.stringify(session.questionSkillCounts), session.practiceType, JSON.stringify(session.focusSkills), session.timedMode, session.startedAt, session.completedAt, session.score, session.attemptCount, session.correctCount, session.wrongCount, session.createdAt, now, session.updatedAt));
+    ).bind(session.id, session.userId, session.status, session.category, session.maximumGrade, session.requestedQuestionCount, session.questionCount, JSON.stringify(session.questionFormCounts), JSON.stringify(session.questionSkillCounts), session.practiceType, JSON.stringify(session.focusSkills), session.timedMode, session.startedAt, session.completedAt, session.score, session.attemptCount, session.correctCount, session.wrongCount, session.createdAt, now, session.updatedAt, session.quizStateJson));
   });
 
   normalizedAttempts.forEach((attempt) => {
@@ -475,6 +488,7 @@ async function getHistory(env, userId, params) {
               timed_mode AS timedMode, started_at AS startedAt,
               completed_at AS completedAt, score, attempt_count AS attemptCount, correct_count AS correctCount,
               wrong_count AS wrongCount, created_at AS createdAt,
+              quiz_state_json AS quizStateJson,
               COALESCE(revision_at, completed_at, started_at) AS updatedAt
        FROM practice_sessions WHERE user_id = ? AND (started_at, id) < (?, ?)
        ORDER BY started_at DESC, id DESC LIMIT ?`,
@@ -497,10 +511,12 @@ async function getHistory(env, userId, params) {
       try { questionFormCounts = JSON.parse(session.questionFormCountsJson || '{}'); } catch (error) { questionFormCounts = {}; }
       let questionSkillCounts = {};
       let focusSkills = [];
+      let quizState = null;
       try { questionSkillCounts = JSON.parse(session.questionSkillCountsJson || '{}'); } catch (error) { questionSkillCounts = {}; }
       try { focusSkills = JSON.parse(session.focusSkillsJson || '[]'); } catch (error) { focusSkills = []; }
-      const { questionFormCountsJson, questionSkillCountsJson, focusSkillsJson, ...rest } = session;
-      return { ...rest, questionFormCounts, questionSkillCounts, focusSkills, practiceType: session.practiceType || 'test' };
+      try { quizState = JSON.parse(session.quizStateJson || 'null'); } catch (error) { quizState = null; }
+      const { questionFormCountsJson, questionSkillCountsJson, focusSkillsJson, quizStateJson, ...rest } = session;
+      return { ...rest, questionFormCounts, questionSkillCounts, focusSkills, quizState, practiceType: session.practiceType || 'test' };
     }),
     attempts: attempts.rows.map((attempt) => ({
       ...attempt,

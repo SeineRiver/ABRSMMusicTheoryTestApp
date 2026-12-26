@@ -2,14 +2,14 @@ import { appendPerformanceControls, stopPerformancePlayback } from './performanc
 import { appendListeningControls, stopListeningPlayback } from './listening-playback.js';
 import { barlineFeedback } from './barline-feedback.js';
 import { rhythmEvents, rhythmAccents, createRhythmPlayer } from './rhythm-playback.js';
-import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.20';
-import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.20';
-import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.20';
+import { testStats, categoryPerformance, questionFormPerformance, testQuestionsHref, formatTestDate } from './practice-stats.js?v=2.8.21';
+import { rankSkillPerformance, recentMistakeAttempts, buildAdaptiveQuestionSet } from './adaptive-practice.js?v=2.8.21';
+import { misconceptionPatterns, questionMatchesMisconception } from './misconceptions.js?v=2.8.21';
 import {
   categoryLabel, formatHistoryAnswer, buildWrongAnswerExplanation, questionFromHistoryAttempt,
   isReplayableQuestion, appendHistoryAttempt, appendHistoryVisual, appendHistoryParagraph, appendReviewedAnswer,
-} from './question-review.js?v=2.8.20';
-import { APP_VERSION } from './config.js?v=2.8.20';
+} from './question-review.js?v=2.8.21';
+import { APP_VERSION } from './config.js?v=2.8.21';
 import { state } from './state.js';
 import { stableQuestionSnapshot } from './question-bank.js';
 import {
@@ -27,7 +27,7 @@ import {
   keySignatureValue,
   isCorrectTriadAnswer,
   serializeTriadSelection,
-} from './quiz-engine.js?v=2.8.20';
+} from './quiz-engine.js?v=2.8.21';
 import {
   DEFAULT_QUESTION_COUNT,
   QUESTION_COUNT_OPTIONS,
@@ -35,6 +35,7 @@ import {
   authState,
   completePracticeSession,
   configureAuthUI,
+  flushPracticeHistorySync,
   initializeGoogleSignIn,
   initializeHistorySync,
   loadPreferences,
@@ -42,10 +43,12 @@ import {
   recordPracticeAttempt,
   recordTimestamp,
   refreshPracticeHistory,
+  resumablePracticeSession,
+  saveActiveQuizState,
   savePreferences,
   signOutGoogle,
   startPracticeSession,
-} from './history.js?v=2.8.20';
+} from './history.js?v=2.8.21';
 import {
   NOTE_LETTERS,
   makeIntervalOptionNotation,
@@ -187,6 +190,89 @@ function setActiveGrade(grade) {
   savePreferences();
 }
 
+function persistActiveQuizSnapshot() {
+  if (!state.sessionId || state.sessionCompleted || !state.test.length) return;
+  const timerRemainingMs = state.timerDeadline !== null
+    ? Math.max(0, state.timerDeadline - Date.now())
+    : state.timerRemainingMs;
+  saveActiveQuizState(state.sessionId, {
+    version: 1,
+    test: state.test,
+    current: state.current,
+    score: state.score,
+    selected: state.selected,
+    answerDraft: state.answerDraft,
+    locked: state.locked,
+    category: state.category,
+    grade: state.grade,
+    questionCount: state.questionCount,
+    timerEnabled: state.timerEnabled,
+    timePerQuestion: state.timePerQuestion,
+    timerRemainingMs,
+    practiceMode: state.practiceMode,
+    practiceType: state.practiceType,
+    practiceFocusSkills: state.practiceFocusSkills,
+    practiceTargetMisconception: state.practiceTargetMisconception,
+    practiceTargetMisconceptionId: state.practiceTargetMisconceptionId,
+    savedAt: new Date().toISOString(),
+  });
+}
+
+function saveAnswerDraft(item, type, value) {
+  state.answerDraft = { questionId: item.questionId, type, value };
+  persistActiveQuizSnapshot();
+}
+
+function answerDraftFor(item, type) {
+  const draft = state.answerDraft;
+  return draft?.questionId === item.questionId && draft.type === type ? draft.value : null;
+}
+
+function restoreActiveQuiz(session) {
+  const snapshot = session?.quizState;
+  if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.test) || !snapshot.test.length) return false;
+  if (!Number.isInteger(snapshot.current) || snapshot.current < 0 || snapshot.current >= snapshot.test.length) return false;
+  const validCategories = new Set(Object.keys(categoryGenerators));
+  if (!validCategories.has(snapshot.category || session.category)) return false;
+  state.test = snapshot.test;
+  state.current = snapshot.current;
+  state.score = Number(snapshot.score) || 0;
+  state.selected = snapshot.selected ?? null;
+  state.answerDraft = snapshot.answerDraft ?? null;
+  state.locked = Boolean(snapshot.locked);
+  state.category = snapshot.category || session.category || 'terms';
+  state.grade = Math.min(5, Math.max(1, Number(snapshot.grade) || state.grade));
+  state.questionCount = Math.min(100, Math.max(1, Number(snapshot.questionCount) || snapshot.test.length));
+  state.timerEnabled = Boolean(snapshot.timerEnabled);
+  state.timePerQuestion = Math.min(60, Math.max(15, Number(snapshot.timePerQuestion) || TIMER_SECONDS));
+  state.timerRemainingMs = Number.isFinite(snapshot.timerRemainingMs)
+    ? Math.max(0, snapshot.timerRemainingMs)
+    : null;
+  state.practiceMode = Boolean(snapshot.practiceMode);
+  state.practiceType = snapshot.practiceType || session.practiceType || 'test';
+  state.practiceFocusSkills = Array.isArray(snapshot.practiceFocusSkills) ? snapshot.practiceFocusSkills : [];
+  state.practiceTargetMisconception = snapshot.practiceTargetMisconception || null;
+  state.practiceTargetMisconceptionId = snapshot.practiceTargetMisconceptionId || null;
+  state.sessionId = session.id;
+  state.sessionStartedAt = session.startedAt;
+  state.sessionCompleted = false;
+  state.questionStartedAt = Date.now();
+  setActiveCategory(state.category);
+  syncSettingsControls();
+  writeScreenRoute('test', { replace: true });
+  showScreen('test');
+  renderQuestion({ resume: true });
+  if (snapshot.locked) {
+    const item = state.test[state.current];
+    const correct = item.answerType === 'tonic-triad'
+      ? isCorrectTriadAnswer(item.userAnswer, item.correct)
+      : item.userAnswer === item.correct;
+    if (state.practiceMode) showPracticeExplanation(item, correct, Boolean(item.timedOut));
+    else advanceQuestion();
+  }
+  return true;
+}
+
 let settingsChanged = false;
 let settingsReturnScreen = 'test';
 
@@ -269,6 +355,7 @@ function openSettings({ pushRoute = true } = {}) {
   settingsReturnScreen = visibleScreen();
   settingsChanged = false;
   stopQuestionTimer(true);
+  persistActiveQuizSnapshot();
   syncSettingsControls();
   showScreen('settings');
   if (pushRoute) writeScreenRoute('settings');
@@ -355,13 +442,22 @@ function createTest(questionCount = state.questionCount, category = state.catego
   renderQuestion();
 }
 
-function renderQuestion() {
+function renderQuestion({ resume = false } = {}) {
   stopPerformancePlayback();
   $('question-performance-controls')?.remove();
   stopListeningPlayback();
   $('question-listening-controls')?.remove();
   clearRhythmPlayback();
-  stopQuestionTimer();
+  stopQuestionTimer(resume);
+  if (!resume) {
+    state.selected = null;
+    state.answerDraft = null;
+    state.locked = false;
+  }
+  const startCurrentQuestionTimer = () => {
+    if (!state.locked) startQuestionTimer(resume);
+    persistActiveQuizSnapshot();
+  };
   const item = state.test[state.current];
   state.questionStartedAt = Date.now();
   const position = state.current + 1;
@@ -403,9 +499,6 @@ function renderQuestion() {
   $('next-button').classList.toggle('hidden', !requiresSubmitButton);
   $('next-button').disabled = true;
   $('next-button').textContent = requiresSubmitButton ? 'Complete the answer' : '';
-  state.selected = null;
-  state.locked = false;
-
   const imageWrap = $('question-image-wrap');
   const notationWrap = $('question-notation-wrap');
   $('question-notation').__notationObserver?.disconnect();
@@ -469,7 +562,7 @@ function renderQuestion() {
   answers.classList.toggle('rest-identification-answers', item.answerType === 'rest-identification');
   if (item.answerType === 'key-signature') {
     renderKeySignatureAnswers(item);
-    startQuestionTimer();
+    startCurrentQuestionTimer();
     return;
   }
   if (['accidental-selection', 'barline-placement'].includes(item.answerType)) {
@@ -480,22 +573,22 @@ function renderQuestion() {
       limit: isBarline ? 2 : Infinity,
       score: isBarline ? item.notation : null,
     });
-    startQuestionTimer();
+    startCurrentQuestionTimer();
     return;
   }
   if (item.answerType === 'rest-identification') {
     renderRestValueAnswers(item);
-    startQuestionTimer();
+    startCurrentQuestionTimer();
     return;
   }
   if (item.answerType === 'tonic-triad') {
     renderTonicTriadAnswers(item);
-    startQuestionTimer();
+    startCurrentQuestionTimer();
     return;
   }
   if (item.answerType === 'chord-function-labeling') {
     renderChordFunctionAnswers(item);
-    startQuestionTimer();
+    startCurrentQuestionTimer();
     return;
   }
   item.options.forEach((option, index) => {
@@ -546,7 +639,7 @@ function renderQuestion() {
     }
     button.addEventListener('click', () => chooseAnswer(button, optionValue));
   });
-  startQuestionTimer();
+  startCurrentQuestionTimer();
 }
 
 function renderKeySignaturePreview(element, accidental, notes) {
@@ -1472,10 +1565,11 @@ function renderTonicTriadAnswers(item) {
   removeNote.type = 'button';
   removeNote.className = 'triad-remove-note';
   removeNote.textContent = 'Remove selected note';
-  const selectedSignatureNotes = [];
-  const selections = [];
-  let signatureAccidental = item.triadMode === 'written-accidentals' ? 'none' : null;
-  let activeNoteIndex = null;
+  const savedDraft = answerDraftFor(item, 'tonic-triad');
+  const selectedSignatureNotes = Array.isArray(savedDraft?.selectedSignatureNotes) ? [...savedDraft.selectedSignatureNotes] : [];
+  const selections = Array.isArray(savedDraft?.selections) ? savedDraft.selections.map((selection) => ({ ...selection })) : [];
+  let signatureAccidental = savedDraft?.signatureAccidental ?? (item.triadMode === 'written-accidentals' ? 'none' : null);
+  let activeNoteIndex = Number.isInteger(savedDraft?.activeNoteIndex) ? savedDraft.activeNoteIndex : null;
 
   const signatureReady = () => item.triadMode !== 'key-signature'
     || signatureAccidental === 'none'
@@ -1576,6 +1670,7 @@ function renderTonicTriadAnswers(item) {
     state.selected = signatureReady() && selections.length >= 3
       ? serializeTriadSelection(signature, selections, item.triadMode === 'written-accidentals')
       : null;
+    saveAnswerDraft(item, 'tonic-triad', { signatureAccidental, selectedSignatureNotes, selections, activeNoteIndex });
     $('next-button').disabled = !state.selected;
     $('next-button').textContent = state.selected
       ? (state.current === state.test.length - 1 ? 'Finish test' : 'Next question')
@@ -1654,7 +1749,9 @@ function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) 
   controls.className = 'accidental-selection-controls';
   controls.setAttribute('role', 'group');
   controls.setAttribute('aria-label', `Numbered ${label.toLowerCase()}s`);
-  const selected = new Set();
+  const item = state.test[state.current];
+  const savedDraft = answerDraftFor(item, 'numbered-selection');
+  const selected = new Set(Array.isArray(savedDraft) ? savedDraft.filter((number) => numbers.includes(number)) : []);
   const submit = $('next-button');
   submit.textContent = submitLabel;
   const buttons = new Map();
@@ -1675,7 +1772,8 @@ function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) 
     button.type = 'button';
     button.textContent = number;
     button.setAttribute('aria-label', `${label} ${number}`);
-    button.setAttribute('aria-pressed', 'false');
+    button.setAttribute('aria-pressed', String(selected.has(number)));
+    button.classList.toggle('selected', selected.has(number));
     button.addEventListener('click', () => {
       if (state.locked) return;
       if (selected.has(number)) selected.delete(number);
@@ -1683,12 +1781,16 @@ function renderNumberedSelection(numbers, { label, submitLabel, limit, score }) 
       button.classList.toggle('selected', selected.has(number));
       button.setAttribute('aria-pressed', String(selected.has(number)));
       state.selected = selected.size ? JSON.stringify([...selected].sort((a, b) => a - b)) : null;
+      saveAnswerDraft(item, 'numbered-selection', [...selected]);
       submit.disabled = !state.selected || (Number.isFinite(limit) && selected.size !== limit);
       syncScore();
     });
     buttons.set(number, button);
     controls.appendChild(button);
   });
+  state.selected = selected.size ? JSON.stringify([...selected].sort((a, b) => a - b)) : null;
+  submit.disabled = !state.selected || (Number.isFinite(limit) && selected.size !== limit);
+  saveAnswerDraft(item, 'numbered-selection', [...selected]);
   if (score) {
     const attachGapTargets = (element) => {
       element.querySelectorAll('text').forEach((marker) => {
@@ -1873,7 +1975,7 @@ function showBarlineCorrection(item, answer) {
   });
 }
 
-function renderChordFunctionAnswers() {
+function renderChordFunctionAnswers(item) {
   const answers = $('answers');
   const builder = document.createElement('section');
   builder.className = 'chord-function-builder';
@@ -1890,7 +1992,8 @@ function renderChordFunctionAnswers() {
   status.setAttribute('aria-live', 'polite');
   status.setAttribute('aria-atomic', 'true');
   const romanLabels = ['I', 'IV', 'V'];
-  const assignments = ['', '', ''];
+  const savedDraft = answerDraftFor(item, 'chord-function-labeling');
+  const assignments = Array.isArray(savedDraft) && savedDraft.length === 3 ? [...savedDraft] : ['', '', ''];
   const selects = [];
 
   const update = (message = '') => {
@@ -1901,6 +2004,7 @@ function renderChordFunctionAnswers() {
       });
     });
     state.selected = assignments.every(Boolean) ? JSON.stringify(assignments) : null;
+    saveAnswerDraft(item, 'chord-function-labeling', assignments);
     $('next-button').disabled = !state.selected;
     $('next-button').textContent = state.selected
       ? (state.current === state.test.length - 1 ? 'Finish test' : 'Submit labels')
@@ -1946,7 +2050,7 @@ function renderChordFunctionAnswers() {
   update();
 }
 
-function renderKeySignatureAnswers() {
+function renderKeySignatureAnswers(item) {
   const answers = $('answers');
   const builder = document.createElement('div');
   builder.className = 'key-signature-builder';
@@ -1960,8 +2064,9 @@ function renderKeySignatureAnswers() {
   const notes = document.createElement('div');
   notes.className = 'key-signature-notes';
   notes.setAttribute('aria-label', 'Notes in the key signature');
-  const selectedNotes = [];
-  let accidental = null;
+  const savedDraft = answerDraftFor(item, 'key-signature');
+  const selectedNotes = Array.isArray(savedDraft?.selectedNotes) ? [...savedDraft.selectedNotes] : [];
+  let accidental = savedDraft?.accidental ?? null;
 
   const update = () => {
     renderKeySignaturePreview(preview, accidental, selectedNotes);
@@ -1991,6 +2096,7 @@ function renderKeySignatureAnswers() {
       });
     }
     state.selected = accidental === 'none' || selectedNotes.length > 0 ? keySignatureValue(accidental, selectedNotes) : null;
+    saveAnswerDraft(item, 'key-signature', { accidental, selectedNotes });
     $('next-button').disabled = !state.selected;
     $('next-button').textContent = state.selected ? (state.current === state.test.length - 1 ? 'Finish test' : 'Next question') : 'Build the key signature';
   };
@@ -2017,7 +2123,13 @@ function renderRestValueAnswers(item) {
   const answers = $('answers');
   const builder = document.createElement('div');
   builder.className = 'rest-value-builder';
-  const selections = Array.from({ length: item.restCount }, () => null);
+  const savedDraft = answerDraftFor(item, 'rest-identification');
+  const selections = Array.from({ length: item.restCount }, (_, index) => {
+    const selection = savedDraft?.[index];
+    return selection && Number.isFinite(selection.units)
+      ? { units: selection.units, dotted: Boolean(selection.dotted) }
+      : null;
+  });
   const update = () => {
     builder.querySelectorAll('.rest-duration-button').forEach((button) => {
       const index = Number(button.dataset.restIndex);
@@ -2028,6 +2140,7 @@ function renderRestValueAnswers(item) {
       button.classList.toggle('selected', Boolean(selections[index]?.dotted));
     });
     state.selected = selections.every(Boolean) ? JSON.stringify(selections) : null;
+    saveAnswerDraft(item, 'rest-identification', selections);
     $('next-button').disabled = !state.selected;
     $('next-button').textContent = state.selected ? (state.current === state.test.length - 1 ? 'Finish test' : 'Next question') : 'Complete the rest values';
   };
@@ -2177,12 +2290,14 @@ function submitAnswer(timedOut = false) {
   stopQuestionTimer();
   const item = state.test[state.current];
   item.userAnswer = state.selected;
+  item.timedOut = Boolean(timedOut);
   state.locked = true;
   const correct = item.answerType === 'tonic-triad'
     ? isCorrectTriadAnswer(state.selected, item.correct)
     : state.selected === item.correct;
   if (correct) state.score += 1;
   recordPracticeAttempt(item, correct, timedOut);
+  persistActiveQuizSnapshot();
   $('answer-announcement').textContent = state.practiceMode ? '' : timedOut
     ? `Time's up. Correct answer: ${formatHistoryAnswer(item, item.correct)}.`
     : correct ? 'Correct.' : `Not quite. Correct answer: ${formatHistoryAnswer(item, item.correct)}.`;
@@ -2305,12 +2420,14 @@ function initializeQuizApp() {
     }
   });
   configureAuthUI({ renderAuthState, setAuthMessage });
-  initializeHistorySync();
+  const historyRestorePromise = initializeHistorySync();
   window.addEventListener('abrsm-history-changed', () => {
     renderActiveHistoryView();
     renderHistorySaveStatus();
   });
 
+  let initialQuizReady = false;
+  let pendingInitialCategory = null;
   const userMenu = $('user-menu');
   const userMenuButton = $('user-menu-button');
   const setUserMenuOpen = (open) => {
@@ -2397,6 +2514,19 @@ function initializeQuizApp() {
     });
   };
   document.addEventListener('scroll', handleHeaderScroll, { capture: true, passive: true });
+  window.addEventListener('pagehide', () => {
+    persistActiveQuizSnapshot();
+    void flushPracticeHistorySync();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      stopQuestionTimer(true);
+      persistActiveQuizSnapshot();
+    } else if (visibleScreen() === 'test' && !state.locked && state.timerEnabled) {
+      startQuestionTimer(true);
+      persistActiveQuizSnapshot();
+    }
+  });
 
   $('settings-button')?.addEventListener('click', () => {
     if ($('settings-screen')?.classList.contains('hidden')) openSettings();
@@ -2430,7 +2560,21 @@ function initializeQuizApp() {
   $('next-button').addEventListener('click', nextQuestion);
   $('practice-next-button').addEventListener('click', continueAfterExplanation);
   document.querySelectorAll('.category-button').forEach((button) => {
-    button.addEventListener('click', () => createTest(state.questionCount, button.dataset.category));
+    button.addEventListener('click', () => {
+      if (!initialQuizReady) {
+        pendingInitialCategory = button.dataset.category;
+        return;
+      }
+      const activeSession = practiceHistory.sessions.find((session) => session.id === state.sessionId);
+      const hasActiveQuiz = Boolean(state.sessionId && !state.sessionCompleted && activeSession?.status === 'in-progress');
+      if (hasActiveQuiz) {
+        const currentLabel = categoryLabel(state.category);
+        const nextLabel = categoryLabel(button.dataset.category);
+        const confirmed = window.confirm(`Your ${currentLabel} quiz is unfinished. Start a new ${nextLabel} quiz? The unfinished quiz will be saved as incomplete.`);
+        if (!confirmed) return;
+      }
+      createTest(state.questionCount, button.dataset.category);
+    });
   });
   document.querySelectorAll('.grade-dot').forEach((button) => {
     button.addEventListener('click', () => {
@@ -2479,10 +2623,35 @@ function initializeQuizApp() {
   $('sign-out-button')?.addEventListener('click', signOutGoogle);
   syncSettingsControls();
   setActiveGrade(state.grade);
-  createTest(state.questionCount, state.category);
-  writeScreenRoute(requestedInitialView, { replace: true, depth: 0 });
-  if (requestedInitialView === 'settings') openSettings({ pushRoute: false });
-  else if (requestedInitialView !== 'test') openHistoryView(requestedInitialView, { pushRoute: false });
+  const finishInitialNavigation = () => {
+    initialQuizReady = true;
+    if (pendingInitialCategory) {
+      const savedSession = resumablePracticeSession();
+      if (savedSession) restoreActiveQuiz(savedSession);
+      state.category = pendingInitialCategory;
+      createTest(state.questionCount, pendingInitialCategory);
+    } else {
+      const savedSession = resumablePracticeSession();
+      if (!savedSession || !restoreActiveQuiz(savedSession)) createTest(state.questionCount, state.category);
+    }
+    writeScreenRoute(requestedInitialView, { replace: true, depth: 0 });
+    if (requestedInitialView === 'settings') openSettings({ pushRoute: false });
+    else if (requestedInitialView !== 'test') openHistoryView(requestedInitialView, { pushRoute: false });
+  };
+  const localSavedSession = resumablePracticeSession();
+  if (localSavedSession && restoreActiveQuiz(localSavedSession)) {
+    initialQuizReady = true;
+    writeScreenRoute(requestedInitialView, { replace: true, depth: 0 });
+    if (requestedInitialView === 'settings') openSettings({ pushRoute: false });
+    else if (requestedInitialView !== 'test') openHistoryView(requestedInitialView, { pushRoute: false });
+  } else {
+    $('question-text').textContent = window.ABRSM_HISTORY_API_URL ? 'Checking for a saved quiz…' : '';
+    // The local quiz should remain usable if the API is slow or offline. A late
+    // history response still syncs records, but startup falls back to a new quiz.
+    const startupFallback = new Promise((resolve) => window.setTimeout(resolve, 3500));
+    Promise.race([Promise.resolve(historyRestorePromise), startupFallback])
+      .then(finishInitialNavigation, finishInitialNavigation);
+  }
   window.addEventListener('popstate', () => {
     const target = screenFromLocation();
     const previous = visibleScreen();

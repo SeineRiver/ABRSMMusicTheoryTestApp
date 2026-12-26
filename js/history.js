@@ -147,7 +147,7 @@ function currentHistoryToken() {
 }
 
 function sessionRevision(session) {
-  return JSON.stringify([session.updatedAt, session.status, session.attemptCount, session.correctCount, session.score]);
+  return JSON.stringify([session.updatedAt, session.status, session.attemptCount, session.correctCount, session.score, session.quizState || null]);
 }
 
 async function uploadPracticeHistory(endpoint, userId, token, sameAccount) {
@@ -212,6 +212,12 @@ function schedulePracticeHistorySync() {
     historySyncTimer = null;
     syncPracticeHistory().catch(() => {});
   }, 250);
+}
+
+function flushPracticeHistorySync() {
+  if (historySyncTimer !== null) window.clearTimeout(historySyncTimer);
+  historySyncTimer = null;
+  return syncPracticeHistory();
 }
 
 async function fetchRemotePracticeHistory() {
@@ -354,7 +360,7 @@ async function restorePersistentAuthSession() {
 }
 
 function initializeHistorySync() {
-  if (historySyncInitialized) return;
+  if (historySyncInitialized) return authSessionRestorePromise || Promise.resolve(false);
   historySyncInitialized = true;
   authSessionRestorePromise = restorePersistentAuthSession();
   const retry = () => { void refreshPracticeHistory(); };
@@ -362,6 +368,7 @@ function initializeHistorySync() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') retry();
   });
+  return authSessionRestorePromise;
 }
 
 function serializeHistoryValue(value) {
@@ -422,8 +429,30 @@ function startPracticeSession(questionCount, options = {}) {
     attemptCount: 0,
     correctCount: 0,
     wrongCount: 0,
+    quizState: null,
   });
   schedulePracticeHistorySync();
+}
+
+function saveActiveQuizState(sessionId, quizState) {
+  const session = practiceHistory.sessions.find((candidate) => candidate.id === sessionId);
+  if (!session || session.status !== 'in-progress' || state.sessionId !== sessionId) return false;
+  const encoded = JSON.stringify(quizState);
+  if (encoded.length > 500000) return false;
+  session.quizState = quizState;
+  session.updatedAt = nextSessionRevision(session);
+  savePracticeHistory();
+  schedulePracticeHistorySync();
+  return true;
+}
+
+function resumablePracticeSession() {
+  return practiceHistory.sessions
+    .filter((session) => session.status === 'in-progress'
+      && session.quizState?.version === 1
+      && Array.isArray(session.quizState.test)
+      && session.quizState.test.length > 0)
+    .sort((left, right) => recordTimestamp(right, ['updatedAt', 'startedAt']) - recordTimestamp(left, ['updatedAt', 'startedAt']))[0] || null;
 }
 
 function completePracticeSession(status = 'completed') {
@@ -432,6 +461,7 @@ function completePracticeSession(status = 'completed') {
   const session = practiceHistory.sessions.find((candidate) => candidate.id === state.sessionId);
   if (!session) return;
   session.status = status;
+  session.quizState = null;
   session.completedAt = new Date().toISOString();
   session.score = state.score;
   session.updatedAt = nextSessionRevision(session);
@@ -637,6 +667,7 @@ export {
   authState,
   completePracticeSession,
   configureAuthUI,
+  flushPracticeHistorySync,
   initializeGoogleSignIn,
   initializeHistorySync,
   loadPreferences,
@@ -644,6 +675,8 @@ export {
   recordPracticeAttempt,
   recordTimestamp,
   refreshPracticeHistory,
+  resumablePracticeSession,
+  saveActiveQuizState,
   savePreferences,
   signOutGoogle,
   startPracticeSession,

@@ -198,12 +198,14 @@ function syncSettingsControls() {
   const timerDurationValue = $('timer-duration-value');
   const practiceMode = $('practice-mode-toggle');
   const appearance = $('appearance-theme');
+  const menuThemeToggle = $('menu-theme-toggle');
   if (questionCount) questionCount.value = String(state.questionCount);
   if (timer) timer.checked = state.timerEnabled;
   timerDurationSetting?.classList.toggle('hidden', !state.timerEnabled);
   if (timerDuration) timerDuration.value = String(state.timePerQuestion);
   if (timerDurationValue) timerDurationValue.textContent = `${state.timePerQuestion} seconds`;
   if (appearance) appearance.value = ['system', 'light', 'dark'].includes(state.theme) ? state.theme : 'system';
+  if (menuThemeToggle) menuThemeToggle.setAttribute('aria-checked', String(document.documentElement.dataset.theme === 'dark'));
   if (practiceMode) {
     practiceMode.setAttribute('aria-checked', String(state.practiceMode));
     practiceMode.classList.toggle('active', state.practiceMode);
@@ -2297,7 +2299,10 @@ function initializeQuizApp() {
   applyTheme(state.theme);
   const systemTheme = window.matchMedia?.('(prefers-color-scheme: dark)');
   systemTheme?.addEventListener?.('change', () => {
-    if (state.theme === 'system') applyTheme('system');
+    if (state.theme === 'system') {
+      applyTheme('system');
+      syncSettingsControls();
+    }
   });
   configureAuthUI({ renderAuthState, setAuthMessage });
   initializeHistorySync();
@@ -2455,6 +2460,13 @@ function initializeQuizApp() {
   $('appearance-theme').addEventListener('change', (event) => {
     state.theme = ['system', 'light', 'dark'].includes(event.target.value) ? event.target.value : 'system';
     applyTheme(state.theme);
+    syncSettingsControls();
+    savePreferences();
+  });
+  $('menu-theme-toggle')?.addEventListener('click', () => {
+    state.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(state.theme);
+    syncSettingsControls();
     savePreferences();
   });
   $('practice-mode-toggle').addEventListener('click', () => {
